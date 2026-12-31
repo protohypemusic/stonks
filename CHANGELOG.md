@@ -1,0 +1,11 @@
+# Changes
+
+## 0.4.0, December 31, 2026
+First version anyone can use.
+- Works for every faction, realm type and region. Reads your own characters in game.
+- Installer, with automatic prices and updates.
+- Says when an item is in the bank or the mail.
+- No more popup when the mouse is over an item.
+- Knows what you paid from your auction mail, and your recipes from your profession windows.
+- "Since yesterday" now compares like with like. Before, most items looked as if they had gone up.
+- Cheap flips for characters with little gold now show up in Buy.

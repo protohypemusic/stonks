@@ -1,0 +1,1 @@
+-- The Stonks updater replaces this file with fresh prices every hour. Data by Umbral Market, https://umbralmarket.com/forever

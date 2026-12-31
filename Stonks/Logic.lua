@@ -1,0 +1,350 @@
+local _, ns = ...
+local L = {}
+ns.Logic = L
+local floor = math.floor
+
+function L.Money(value)
+    local n = floor(math.abs(value) + 0.5)
+    local sign = value < 0 and n > 0 and "-" or ""
+    local g, s, c = floor(n / 10000), floor(n / 100) % 100, n % 100
+    if g >= 100 then return sign .. g .. "g" end
+    if g > 0 then return sign .. g .. "g " .. s .. "s" end
+    if s > 0 then return sign .. s .. "s " .. c .. "c" end
+    return sign .. c .. "c"
+end
+
+function L.First(name)
+    return name == "warbank" and "Warband bank" or name:match("^%S+") or name
+end
+
+-- "Name", or "Name +1" when more characters have some; the biggest holder comes first.
+function L.HeldBy(holders)
+    local names = {}
+    for name in pairs(holders) do names[#names + 1] = name end
+    table.sort(names, function(a,b)
+        if holders[a] ~= holders[b] then return holders[a] > holders[b] end
+        return a < b
+    end)
+    if not names[1] then return "", names end
+    return L.First(names[1]) .. (names[2] and " +" .. (#names - 1) or ""), names
+end
+
+-- The price history travels as text ("120,118,0,..."; 0 = nothing listed that day) and is only read when an item matters.
+function L.List(text, last)
+    local list = {}
+    for n in (text or ""):gmatch("[^,]+") do list[#list + 1] = tonumber(n) or 0 end
+    if last then while #list > last do table.remove(list, 1) end end
+    return list
+end
+local function median(list)
+    table.sort(list)
+    local n = #list
+    if n == 0 then return nil end
+    return n % 2 == 1 and list[(n + 1) / 2] or (list[n / 2] + list[n / 2 + 1]) / 2
+end
+-- The median of the days from..to counted back from today (1 = today), when enough of them have a price.
+local function usual(text, from, to, enough)
+    local list, days = {}, L.List(text)
+    for j = #days - to + 1, #days - from + 1 do
+        if days[j] and days[j] > 0 then list[#list + 1] = days[j] end
+    end
+    return #list >= enough and median(list) or nil
+end
+
+local trade = {[0]=true, [1]=true, [3]=true, [5]=true, [7]=true, [9]=true, [15]=true}
+-- Could this be a buy at all? A quick test, so most of the price file is never looked at closely.
+function L.Cheap(i, price)
+    return price <= math.max(i.v, i.e or 0) * 0.98 * 0.95 / 1.1
+end
+-- Works out what to pay, what to ask, how many, and the risk. Tested on past prices of one auction house (US PvP, Horde).
+function L.Study(id, i, season, now)
+    local card, faire = season.cards[id], season.faire[id]
+    local top = card and i.e or i.v                         -- few cards are listed, so one cheap one drags the market value down
+    i.m = top
+    local week = usual(i.H, 1, 4, 3)
+    local target = week and math.min(top * 0.98, week)
+    local normal = usual(i.Q, 2, 8, 5)
+    if target then
+        i.b, i.r = floor(target * 0.95 / 1.1), floor(target)
+        if normal and not card and (i.q or 0) >= (season.watched[id] and 2 or 1.5) * normal then i.fl = 1 end
+        local closed = card and now >= season.sellBy and now < season.buyAgain
+        if (i.a or 0) >= 25 and (card or (i.f or 0) >= 8 and trade[i.z]) and not closed and i.v >= 100 then i.ok = 1 end
+        if i.p <= target * 0.95 / 1.1 * 1.5 then
+            local lows, reached, n = L.List(i.L), false, 0
+            for j = #lows - 7, #lows - 1 do
+                if lows[j] and lows[j] > 0 then
+                    n = n + 1
+                    if lows[j] >= target then reached = true end
+                end
+            end
+            if n < 5 or not normal or (i.q or 0) == 0 then i.zs, i.zh = 2, 1
+            else
+                local share = i.q / normal
+                i.zs, i.zh = share < 0.9 and 0 or share < 1.15 and 1 or 2, reached and 0 or 1
+            end
+        end
+        if i.ok and not i.fl and i.p <= i.b and i.p <= top * 0.92 then
+            local n, wall = math.max(1, 0.15 * (i.q or 0)), math.min(i.e or i.v, week)
+            local spread = wall > i.v and n * (wall - i.v) / (wall - i.p) or 1
+            i.g = floor(math.max(1, math.min(n, spread, 0.25 * (i.f or 0))))
+        end
+    end
+    i.t = usual(i.H, 2, 15, 7)
+    local days = L.List(card and i.L or i.H)
+    local yesterday = days[#days - 1]
+    i.y = yesterday and yesterday > 0 and yesterday or nil
+    if card then
+        i.k = "card"
+        if now < season.sellBy then i.d = season.sellBy end
+    elseif faire and now < season.faireEnds then i.k, i.d = "faire", season.faireEnds end
+    return i
+end
+-- The price that sets off a sell alert: 30% over the last two weeks and at least 20% over what was paid.
+function L.Trigger(i, paid)
+    if i.k == "card" and paid then return paid * 1.3 end    -- cards climb before the Faire anyway, so measure from what was paid
+    local typical = i.t
+    return typical and math.max(typical * 1.3, (paid or 0) * 1.2) or nil
+end
+-- What to count on when selling: the lowest of today, the week's usual low and the region's average sale.
+function L.Sure(i)
+    return math.min(i.p, i.w or i.p, usual(i.L, 1, 8, 1) or i.p)
+end
+
+function L.BreakEven(paid)
+    return math.ceil(paid * 100 / 95)
+end
+
+local months = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"}
+function L.Buy(i)
+    return i.ok and i.b and i.v and i.p <= i.b and i.p <= i.v * 0.92
+end
+function L.Signal(i, owned, now)
+    if owned > 0 then
+        if not i.c and i.p * owned < 10000 then return "HOLD", "Small stack" end
+        if i.d and now >= i.d - 172800 then
+            local day = (date or os.date)("*t", i.d)
+            return "SELL", "Sell before " .. months[day.month] .. " " .. day.day ..
+                ", prices fell hard after the last Faire"
+        end
+        if i.s and i.p >= i.s then return "SELL", "Hit your sell price" end
+        if i.slip and i.c and i.p > L.BreakEven(i.c) then
+            return "SELL", "Falling from its high, still in profit"
+        end
+        return "HOLD", i.s and "Sell alert at " .. L.Money(i.s) or "No sell price yet"
+    end
+    local reason = i.b and "Buy under " .. L.Money(i.b) or "No buy price"
+    if i.fl and i.b and i.p <= i.b then return "WAIT", "Many more listed than usual, may fall further" end
+    if L.Buy(i) then
+        return "BUY", reason .. (i.r and ", relist up to " .. L.Money(i.r) or "")
+    end
+    return "WAIT", reason
+end
+
+function L.Profit(i, owned)
+    if i.c and owned and owned > 0 then return floor(owned * (i.p * 0.98 * 0.95 - i.c)) end
+    return nil
+end
+
+function L.Change(i)
+    if i.y and i.y > 0 then return (i.k == "card" and i.p or i.v) / i.y - 1 end      -- cards: the cheapest, because a few high listings swing their value
+    return nil
+end
+
+local rank = {SELL=1, BUY=2, HOLD=3}
+function L.Alerts(current, previous)
+    local ids = {}
+    for id, row in pairs(current) do
+        local old = previous and previous[id]
+        local sell = row.sig == "SELL"
+        if row.sig == "HOLD" then                             -- just bought, or a sell moment has passed
+            if old and old.sig ~= "HOLD" and old.sig ~= "LISTED" and old.sig ~= "EQUIPPED" and not row.quiet then ids[#ids + 1] = id end
+        elseif (sell or row.sig == "BUY") and not row.quiet and
+            (not old or old.quiet or old.sig ~= row.sig or not old.p or
+             (sell and row.p * 5 >= old.p * 6) or
+             (not sell and row.p * 5 <= old.p * 4)) then
+            ids[#ids + 1] = id
+        end
+    end
+    table.sort(ids, function(a,b)
+        local x, y = rank[current[a].sig], rank[current[b].sig]
+        if x == y then return a < b end
+        return x < y
+    end)
+    return ids
+end
+
+function L.Copy(source)
+    local copy = {}
+    for key, value in pairs(source) do copy[key] = value end
+    return copy
+end
+
+-- The item, with the price just seen at the auction house when that is newer than the file.
+function L.Quote(i, quote, ts)
+    local copy = L.Copy(i)
+    if quote and quote.t > ts then copy.p = quote.p end
+    return copy
+end
+
+-- How many to buy: what is likely on offer near this price, and no more than this share (%) of the gold.
+function L.Fit(i, gold, share)
+    local n = i.g or 1
+    if not gold then return n end
+    return math.min(n, floor(gold * share / 100 / i.p))
+end
+
+-- How often buys like this made money on past prices: Safe about 8 in 10, Riskier 6 in 10, Gamble 5 in 10.
+local odds = {Safe="about 8 times in 10", Riskier="about 6 times in 10", Gamble="about half the time"}
+function L.Risk(i)
+    if not i.zs then return nil end
+    local points = i.zs + (i.zh or 0) + (i.p >= 4000 and 1 or 0)
+    local tag = points == 0 and "Safe" or points < 3 and "Riskier" or "Gamble"
+    local why = {}
+    why[1] = i.zs == 0 and "fewer listed than usual" or i.zs == 2 and "more listed than usual" or "about as many listed as usual"
+    if i.zh == 1 then why[2] = "rarely reached the relist price this week" end
+    if i.p >= 4000 then why[#why + 1] = "costs 40s or more" end
+    return tag, "Buys like this made money " .. odds[tag] .. ": " .. table.concat(why, ", "), points
+end
+-- Does this fit the risk the player wants? wanted is "All", "No gambles" or "Safe only".
+function L.Dares(i, wanted)
+    local tag = L.Risk(i)
+    return wanted == "All" or tag == "Safe" or wanted == "No gambles" and tag == "Riskier"
+end
+
+function L.Worth(i, n)
+    return i.r and (i.r * 0.95 - i.p) * (n or i.g or 1) or 0
+end
+
+-- The smallest profit worth listing: less for a character with little gold.
+function L.Floor(gold)
+    return math.max(500, math.min(5000, (gold or 2500000) * 0.002))
+end
+
+-- The cheapest way to get a reagent: a vendor, the auction house, or making it from a recipe this character knows.
+local function cost(d, quote, known, id, depth)
+    local best, how = d.basic[id], "vendor"
+    local i = quote(id)
+    if i and (not best or i.v < best) then best, how = i.v, "auction" end
+    for spell, n in pairs(depth < 3 and known[id] or {}) do
+        local sum = 0
+        for reagent, count in d.craft[spell]:match("[^:]*$"):gmatch("(%d+) (%d+)") do
+            local each = cost(d, quote, known, tonumber(reagent), depth + 1)
+            sum = each and sum and sum + each * count
+        end
+        if sum and (not best or sum / n < best) then best, how = sum / n, "make" end
+    end
+    return best, how
+end
+
+local skills = {[182]="Herbalism", [186]="Mining", [393]="Skinning"}
+local GATHERED, KILLS = 40, 60
+-- Ways to earn for one character, best first: gather, hunt, craft, or buy from a vendor and sell on.
+-- One session is taken as 40 gathered or 60 kills, and never more than a tenth of what sells in a day.
+function L.Earn(d, quote, p, share, zone, recipes)
+    local list, away = {}, d.home[p.side == "Horde" and "Alliance" or "Horde"]
+    local horde = p.side == "Horde"
+    local function net(i) return math.min(i.p, i.v or i.p) * 0.98 * 0.95 end
+    local function add(sig, id, reason, n, each, cost)
+        local i = quote(id)
+        n = floor(math.min(n, i.f and math.max(1, i.f * 0.1) or 1) + 0.5)
+        if cost > 0 and p.g then n = math.min(n, floor(p.g * share / 100 / cost)) end
+        local could = floor(n * each)
+        if n >= 1 and could >= 500 then
+            list[#list + 1] = {id=id, i=i, sig=sig, reason=reason, n=n, cost=cost * n, could=could,
+                owned=0, up=0, holders={}, listed={}, held="", earn=true}
+        end
+    end
+    local function where(a, b)
+        a, b = a and a > 0 and zone(a), b and b > 0 and zone(b)
+        return a and (", most in " .. a .. (b and " and " .. b or "")) or ""
+    end
+    for _, g in ipairs(d.gather) do
+        local rank, i = p.k and p.k[g[2]], quote(g[1])
+        if i and rank and rank >= g[3] then
+            local at = horde and 6 or 4
+            add("GATHER", g[1], skills[g[2]] .. " " .. g[3] .. where(g[at], g[at + 1]), GATHERED, net(i), 0)
+        end
+    end
+    local best = {}
+    for _, g in ipairs(d.skin) do                            -- item, 393, skill, chance, map, level
+        local rank = p.k and p.k[393]
+        if rank and rank >= g[3] and (p.l or 60) + 1 >= g[6] and not away[g[5]] and (not best[g[1]] or g[4] > best[g[1]][4]) then best[g[1]] = g end
+    end
+    for id, g in pairs(best) do
+        local i = quote(id)
+        if i then add("GATHER", id, "Skin beasts around level " .. g[6] .. (zone(g[5]) and ", for example in " .. zone(g[5]) or ""), GATHERED * g[4] / 1000, net(i), 0) end
+    end
+    best = {}
+    for _, g in ipairs(d.drops) do                           -- the best chance among monsters this character can kill
+        if p.l and g[2] <= p.l + 1 and not away[g[4]] and (not best[g[1]] or g[3] > best[g[1]][3]) then best[g[1]] = g end
+    end
+    for id, g in pairs(best) do
+        local i = quote(id)
+        if i then
+            add("HUNT", id, floor(g[3] / 10 + 0.5) .. "% drop: " .. (g[5] or "monsters") .. ", level " .. g[2] ..
+                (zone(g[4]) and ", " .. zone(g[4]) or ""), KILLS * g[3] / 1000, net(i), 0)
+        end
+    end
+    local known = {}
+    for spell, n in pairs(recipes or {}) do
+        local fact = d.craft[spell]
+        local product, slow = (fact or ""):match("^%d+ (%d+) (%d)")
+        if product and slow == "0" then
+            product = tonumber(product)
+            known[product] = known[product] or {}
+            known[product][spell] = n
+        end
+    end
+    for product, spells in pairs(known) do
+        local i, top = quote(product), nil
+        for spell, made in pairs(i and (i.f or 0) >= 3 and (i.a or 0) >= 25 and spells or {}) do
+            local sum, names = 0, {}
+            for reagent, count in d.craft[spell]:match("[^:]*$"):gmatch("(%d+) (%d+)") do
+                local each, how = cost(d, quote, known, tonumber(reagent), 0)
+                sum = each and sum and sum + each * count
+                local r = quote(tonumber(reagent))
+                names[#names + 1] = count .. " " .. (r and r.n or C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(tonumber(reagent)) or "item " .. reagent) ..
+                    (how == "make" and " (make it)" or how == "vendor" and " (vendor)" or "")
+            end
+            if sum then
+                local each = math.min(net(i), L.Sure(i) * 0.95) * made - sum
+                if each >= 30 and each >= sum * 0.1 and (not top or each > top[1]) then top = {each, floor(sum), table.concat(names, ", ")} end
+            end
+        end
+        if top then add("CRAFT", product, "From " .. top[3], 10, top[1], top[2]) end
+    end
+    for _, g in ipairs(d.vend) do                            -- item, price, vendor, map, limited, level of the area, side
+        local i = g[7] == (horde and "H" or "A") and quote(g[1]) or nil
+        if i and (g[4] > 0 or p.faire) and (p.l or 60) >= g[6] and (i.f or 0) >= 5 and (i.a or 0) >= 40 then
+            local each = math.min(net(i), L.Sure(i) * 0.95) - g[2]
+            if each > g[2] * 0.1 then
+                add("VENDOR", g[1], "Sold by " .. g[3] .. (g[4] == 0 and " at the Darkmoon Faire" or zone(g[4]) and ", " .. zone(g[4]) or "") .. ". " ..
+                    (g[5] == 1 and "Only stocks a few at a time" or "Stock may be limited"), g[5] == 1 and 2 or 10, each, g[2])
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.could ~= b.could then return a.could > b.could end
+        if a.id ~= b.id then return a.id < b.id end
+        return a.sig < b.sig
+    end)
+    local count, kept = {}, {}
+    for _, r in ipairs(list) do                             -- at most ten of each kind, so one does not bury the rest
+        count[r.sig] = (count[r.sig] or 0) + 1
+        if count[r.sig] <= 10 then kept[#kept + 1] = r end
+    end
+    return kept
+end
+
+function L.Age(ts, now)
+    local seconds = math.max(0, now - ts)
+    if seconds < 3600 then return floor(seconds / 60) .. " min" end
+    if seconds < 86400 then return floor(seconds / 3600) .. " h" end
+    local days = floor(seconds / 86400)
+    return days .. (days == 1 and " day" or " days")
+end
+
+function L.Stale(ts, now)
+    return now - ts > 7200
+end
+

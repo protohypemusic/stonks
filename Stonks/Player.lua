@@ -1,0 +1,234 @@
+-- Everything about the player comes from their own game: bags, bank, mail, listings, recipes and what they paid.
+-- It stays in their own saved file and is never sent anywhere. When TradeSkillMaster is installed its records fill in the
+-- other characters and older purchases; they are only read, never changed.
+local _, ns = ...
+local P = {}
+ns.Player = P
+local now = GetServerTime or time
+local db, tsm
+
+function P.Name()
+    local player, surname = UnitName("player")
+    if player and surname and surname ~= "" then player = player .. " " .. surname end   -- WoW Forever returns the surname separately
+    return player
+end
+
+-- Which auction house this character uses, as "A-horde". The realm in WoW Forever is named after its rules: PvP, PvE, Roleplay.
+local letters = {pvp="A", pve="B", rp="D", rppvp="E"}
+P.Labels = {A="PvP", B="PvE", D="Roleplay", E="Roleplay PvP"}
+function P.Set(realm)
+    realm = (realm or ""):lower()
+    local role = realm:find("role") or realm:find("rp")
+    if realm:find("pvp") then return role and "E" or "A" end
+    if role then return "D" end
+    return (realm:find("pve") or realm:find("normal")) and "B" or nil
+end
+function P.House(settings)
+    db = settings
+    local side = UnitFactionGroup("player")
+    if side ~= "Alliance" and side ~= "Horde" then return nil end
+    local set = P.Set(GetRealmName()) or letters[db.realm or ""]
+    return set and set .. "-" .. side:lower() or nil, side, set
+end
+
+-- TSM's records for this realm and faction: {item: {name: count}} in bags, bank, mail and listed, gold, and purchases.
+local function readTSM(side)
+    local save, realm = TradeSkillMasterDB, GetRealmName()
+    local r = {bag={}, bank={}, mail={}, ah={}, gold={}, buys={}, last=0}
+    if type(save) ~= "table" then return r end
+    local kinds = {bagQuantity="bag", bankQuantity="bank", mailQuantity="mail", auctionQuantity="ah"}
+    local function add(into, name, list)
+        for item, n in pairs(list) do
+            local id = tonumber(type(item) == "string" and item:match("^i:(%d+)$"))
+            if id and type(n) == "number" and n > 0 then
+                into[id] = into[id] or {}
+                into[id][name] = (into[id][name] or 0) + n
+            end
+        end
+    end
+    for key, value in pairs(save) do
+        if type(key) == "string" then
+            local name, faction, where, what = key:match("^s@(.-) %- (%a+) %- (.-)@internalData@(%a+)$")
+            if name and faction == side and where == realm then
+                if kinds[what] and type(value) == "table" then add(r[kinds[what]], name, value)
+                elseif what == "money" and type(value) == "number" then r.gold[name] = value end
+            elseif key == "g@ @internalData@warbankQuantity" and type(value) == "table" then add(r.bank, "warbank", value)
+            elseif key == "r@" .. realm .. "@internalData@csvBuys" and type(value) == "string" then
+                for line in value:gmatch("[^\n]+") do
+                    local id, n, each, t = line:match("^i:(%d+),%d+,(%d+),(%d+),[^,]*,[^,]*,(%d+),Auction")
+                    if id then
+                        id, t = tonumber(id), tonumber(t)
+                        r.buys[id] = r.buys[id] or {}
+                        table.insert(r.buys[id], {t=t, n=tonumber(n), each=tonumber(each)})
+                        r.last = math.max(r.last, t)
+                    end
+                end
+            end
+        end
+    end
+    return r
+end
+
+function P.Init(settings, side)
+    db = settings
+    if side then
+        local ok, found = pcall(readTSM, side)
+        tsm = ok and found or nil
+    end
+    tsm = tsm or {bag={}, bank={}, mail={}, ah={}, gold={}, buys={}, last=0}
+    local old = now() - 120 * 86400
+    for j = #db.buys, 1, -1 do
+        local b = db.buys[j]
+        if type(b) ~= "table" or type(b.t) ~= "number" or b.t < old or j <= #db.buys - 1500 then table.remove(db.buys, j) end
+    end
+    P.Changed()
+end
+
+-- Purchases by item, newest first. TSM's list ends when the game last saved it; newer ones come from our own.
+local bought = {}
+function P.Changed()
+    bought = {}
+    for id, list in pairs(tsm.buys) do
+        bought[id] = {}
+        for _, b in ipairs(list) do table.insert(bought[id], b) end
+    end
+    for _, b in ipairs(db.buys) do
+        if b.t > tsm.last and b.h == db.house then
+            bought[b.id] = bought[b.id] or {}
+            table.insert(bought[b.id], b)
+        end
+    end
+    for _, list in pairs(bought) do table.sort(list, function(a, b) return a.t > b.t end) end
+end
+-- The average price of the newest ones, as many as are still held.
+function P.Paid(id, held)
+    local left, total, got = held, 0, 0
+    for _, b in ipairs(bought[id] or {}) do
+        if left <= 0 then break end
+        local n = math.min(b.n, left)
+        left, got, total = left - n, got + n, total + n * b.each
+    end
+    return got > 0 and total / got or nil
+end
+
+function P.Since(id)
+    return bought[id] and bought[id][1] and bought[id][1].t or now()
+end
+
+-- What the other characters have of everything: {item: {name: {bag, bank, mail, listed}}}. Built once per login.
+function P.Others(player)
+    local all = {}
+    local function put(id, name, slot, n)
+        if name == player or n <= 0 then return end
+        all[id] = all[id] or {}
+        local a = all[id][name] or {0, 0, 0, 0}
+        all[id][name] = a
+        a[slot] = a[slot] + n
+    end
+    local known = {}
+    for slot, kind in ipairs({"bag", "bank", "mail", "ah"}) do
+        for id, names in pairs(tsm[kind]) do
+            for name, n in pairs(names) do
+                known[name] = true
+                put(id, name, slot, n)
+            end
+        end
+    end
+    for name, own in pairs(db.own) do
+        if type(own) == "table" and own.h == db.house and not known[name] then
+            for slot = 1, 3 do for id, n in pairs(own[slot] or {}) do put(id, name, slot, n) end end
+            for id in pairs(db.listed[name] and db.listed[name].n or {}) do put(id, name, 4, P.Listed(name, id)) end
+        end
+    end
+    return all
+end
+function P.Gold() return tsm.gold end
+function P.Mail(player, id)
+    local seen = db.mail[player]
+    if seen then return seen[id] or 0 end
+    return tsm.mail[id] and tsm.mail[id][player] or 0
+end
+function P.Listed(player, id)
+    local seen = db.listed[player]
+    if seen and seen.n then return now() - seen.t < 172800 and seen.n[id] or 0 end      -- no auction runs longer than two days
+    return tsm.ah[id] and tsm.ah[id][player] or 0
+end
+
+-- The open mailbox: what is waiting in it, and what auctions won cost. A purchase is known by its item, price and expiry,
+-- so the same mail is never counted twice.
+function P.Inbox(player)
+    if not player or not GetInboxNumItems or not GetInboxHeaderInfo then return false end
+    local waiting, wins = {}, {}
+    for j = 1, GetInboxNumItems() or 0 do
+        local _, _, _, _, _, cod, daysLeft, itemCount = GetInboxHeaderInfo(j)
+        local first, total = nil, 0
+        if itemCount and itemCount > 0 and (cod or 0) == 0 then
+            for a = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
+                local _, id, _, n = GetInboxItem(j, a)
+                if id and n and n > 0 then
+                    waiting[id] = (waiting[id] or 0) + n
+                    first = first or id
+                    if id == first then total = total + n end
+                end
+            end
+        end
+        if first and GetInboxInvoiceInfo then
+            local kind, _, _, bid = GetInboxInvoiceInfo(j)
+            if kind == "buyer" and bid and bid > 0 and total > 0 then
+                wins[#wins+1] = {id=first, n=total, bid=bid, each=bid/total, x=math.floor(now() + (daysLeft or 30) * 86400)}
+            end
+        end
+    end
+    db.mail[player] = waiting
+    local used, added = {}, false
+    for _, w in ipairs(wins) do
+        local known
+        for j = #db.buys, math.max(1, #db.buys - 400), -1 do
+            local b = db.buys[j]
+            if not used[j] and b.who == player and b.id == w.id and b.bid == w.bid
+                and b.x and math.abs(b.x - w.x) < 300 then known = j break end
+        end
+        if known then used[known] = true
+        else
+            w.who, w.h = player, db.house
+            w.t = math.min(now(), w.x - 30 * 86400)         -- mail from the auction house keeps for 30 days
+            db.buys[#db.buys+1] = w
+            used[#db.buys] = true
+            added = true
+        end
+    end
+    if added then P.Changed() end
+    return true
+end
+
+-- The recipes this character knows, read while their own profession window is open.
+function P.Recipes(player)
+    local T = C_TradeSkillUI
+    if not player or not T or not T.GetAllRecipeIDs or not T.GetRecipeInfo or not T.GetBaseProfessionInfo then return false end
+    if T.IsTradeSkillLinked and T.IsTradeSkillLinked() or T.IsTradeSkillGuild and T.IsTradeSkillGuild()
+        or T.IsNPCCrafting and T.IsNPCCrafting() then return false end
+    local base = T.GetBaseProfessionInfo()
+    local line = base and base.professionID
+    local ids = T.GetAllRecipeIDs()
+    if not line or type(ids) ~= "table" or #ids == 0 then return false end
+    local mine = type(db.recipes[player]) == "table" and db.recipes[player] or {}
+    local found = {}
+    for _, id in ipairs(ids) do
+        local fact = ns.Facts.craft[id]
+        if fact and tonumber(fact:match("^%d+")) == line then
+            local info = T.GetRecipeInfo(id)
+            if info and info.learned then
+                local plan = T.GetRecipeSchematic and T.GetRecipeSchematic(id, false)
+                found[id] = plan and plan.quantityMin and plan.quantityMin > 0 and plan.quantityMin or 1
+            end
+        end
+    end
+    if not next(found) then return false end
+    for id in pairs(mine) do                                -- replace this profession, keep the others
+        local fact = ns.Facts.craft[id]
+        if not fact or tonumber(fact:match("^%d+")) == line then mine[id] = nil end
+    end
+    for id, n in pairs(found) do mine[id] = n end
+    db.recipes[player] = mine
+    return true
+end
