@@ -35,7 +35,7 @@ The rules were tested on seven weeks of past prices from one auction house (US P
 
 The rules were also checked against almost 700 real auctions. The relist prices matched what buyers paid, and things with a low sale rate mostly came back unsold, so those are not suggested.
 
-Stonks shows tips that could make 5g or more. From 15g up, tips on ordinary goods are only shown when they are Safe, because the riskier ones lost as much as they made. You can change the 5g in Settings.
+Stonks shows tips that could make 5g or more. From 15g up, tips on ordinary goods are only shown when they are Safe, because the riskier ones lost as much as they made. You can change the 5g in Settings, and characters with less than about 100g see smaller tips by themselves.
 
 **Darkmoon cards** have rules of their own, tested on 52 days and both factions. A card that lagged behind its rising suit, or was running low before its price moved, reached 25% more within five days 8 to 9 times in 10. In the week the December Faire closed the same buys mostly lost, so Stonks stops suggesting cards the day before a Faire opens and starts again two days after it closes. Only one such crash has been seen so far, so be careful.
 

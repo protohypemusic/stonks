@@ -1,5 +1,9 @@
 # Changes
 
+## 0.7.1, December 31, 2026
+- Characters with little gold get tips again. The smallest profit to show shrinks by itself when a character can't reach it: 5g needs about 100g.
+- The Buy tab says so when nothing is worth buying with that character's gold.
+
 ## 0.7.0, December 31, 2026
 - New Cards tab for Darkmoon cards: how each suit moved in 3 days, which cards lag behind or are running low, which just jumped, and when to sell before the Faire ends.
 - Card buys now follow those patterns, tested on 52 days of prices. No new card buys from the day before the Faire until two days after it.

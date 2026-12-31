@@ -336,28 +336,35 @@ local sorts = {
     ["Past dips"]=function(r) return r.i.won and r.i.won/(r.i.won+r.i.lost) end
 }
 local function textual(name) return name == "Signal" or name == "Way" or name == "Risk" or name == "Item" or name == "Held by" or name == "Doing" end
-local shown = {}
+local shown, buyNote = {}
 -- The buys that suit one character's gold, most profitable first. Watched items that are not a buy yet follow.
 local function fitted()
     local p = profiles[buyer]
     local gold = db.fit and p and p.g or nil
+    local least = L.Floor(gold,db.least)
     local buys, rest = {}, {}
     for _,r in ipairs(lists[2]) do
         local i = r.i
         local n = L.Fit(i,gold,db.share)
-        if n >= 1 and (r.sig ~= "BUY" or L.Dares(i,db.risk)) then
+        local buy = r.sig == "BUY" or r.deal
+        local fine = buy and n >= 1 and not L.TooBig(i,n) and (L.Worth(i,n) >= least or r.mine)
+        if n >= 1 and (not buy or L.Dares(i,db.risk)) and (not r.deal or fine or r.watched and (i.k ~= "card" or r.mine)) then
             local copy = L.Copy(r)
-            if r.sig == "BUY" then
+            if fine then
+                if r.deal then copy.sig, copy.reason = "BUY", r.deal end
                 copy.n, copy.cost, copy.could = n, n*i.p, L.Worth(i,n)
                 copy.stats = {{"Buy",n .. " for " .. money(copy.cost)},{"Could make",gain(copy.could)}}
                 if L.Risk(i) then copy.stats[3] = {"Risk",danger(i)} end
                 if i.k == "card" then copy.stats[4] = {"In","5 days"} end
-                if copy.could >= L.Floor(gold,db.least) or r.mine then buys[#buys+1] = copy end
-            else rest[#rest+1] = copy end
+                buys[#buys+1] = copy
+            elseif r.sig ~= "BUY" then rest[#rest+1] = copy end
         end
     end
     table.sort(buys,L.Better)                               -- safest first, then the most gold
     for j = #buys, 41, -1 do buys[j] = nil end
+    if #buys == 0 then buyNote = "Nothing worth buying" .. (gold and " with " .. money(gold) or "") .. " right now. These show the price to wait for."
+    elseif db.least > 0 and least < db.least then buyNote = "Little gold, so tips from " .. money(least) .. " show too. Check the next listing is 15% higher."
+    else buyNote = nil end
     for _,r in ipairs(rest) do buys[#buys+1] = r end
     return buys
 end
@@ -487,7 +494,7 @@ local function render()
         b.text:SetTextColor(rgb(j == selected and C.white or C.dim))
     end
     note:SetShown(notes[selected] ~= nil)
-    note:SetText(selected == 3 and not ns.Scored() and "To see past dips, run Install Stonks from the newest download once." or selected == 5 and ns.Cards() or notes[selected] or "")
+    note:SetText(selected == 3 and not ns.Scored() and "To see past dips, run Install Stonks from the newest download once." or selected == 5 and ns.Cards() or selected == 2 and buyNote or notes[selected] or "")
     picker:SetShown(selected == 1 and #people > 0 or (selected == 2 or selected == 4) and #traders > 0)
     search:SetShown(selected == 3)
     totalUp()
@@ -1224,7 +1231,7 @@ local function buildOptions()
     start(4)
     toggle("fit","Fit buys to my gold","Suggests how many each character can afford",true)
     stepper("share","Most gold on one item",nil,step({10,20,30,40,50,75,100}),percent,true)
-    stepper("least","Smallest profit to show","Any also shows small tips",step({0,50000,100000,150000,200000,300000,500000}),function(v) return v == 0 and "Any" or v/10000 .. "g" end,true)
+    stepper("least","Smallest profit to show","Lower by itself with little gold",step({0,50000,100000,150000,200000,300000,500000}),function(v) return v == 0 and "Any" or v/10000 .. "g" end,true)
     choice("risk","Risk to show",{"All","No gambles","Safe only"},78,true)
     toggle("worn","List gear I'm wearing","Marked EQUIPPED, never a sell alert",true)
 

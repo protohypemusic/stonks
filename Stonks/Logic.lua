@@ -329,8 +329,15 @@ function L.Worth(i, n)
 end
 
 -- The smallest profit worth listing: what the player chose, or with "Any" a little, and less for a character with little gold.
+-- What the player chose needs some gold to reach: 5g takes about 100g, 15g about 300g. Below that it shrinks fast, so a poor character still
+-- gets tips: 1g 25s with 50g, 9s with 14g.
+function L.Least(gold, least)
+    local full = (least or 0) * 20
+    if not gold or full <= 0 or gold >= full then return least or 0 end
+    return math.min(least, math.max(500, floor(least * (gold / full) ^ 2)))
+end
 function L.Floor(gold, least)
-    if (least or 0) > 0 then return least end
+    if (least or 0) > 0 then return L.Least(gold, least) end
     return math.max(500, math.min(5000, (gold or 2500000) * 0.002))
 end
 
