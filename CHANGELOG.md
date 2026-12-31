@@ -1,5 +1,9 @@
 # Changes
 
+## 0.4.2, December 31, 2026
+- Pick your realm type with a button, in the installer and in the game.
+- Fixed: the Portfolio kept showing the last character you picked after you logged in on another one.
+
 ## 0.4.1, December 31, 2026
 - Fixed: Stonks did not recognise the realm type and showed no prices.
 

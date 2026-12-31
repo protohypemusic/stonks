@@ -8,7 +8,7 @@ local tabs, rows, pool, bars, lists = {}, {}, {}, {}, {{},{},{},{}}
 local totals, people, profiles, traders = {}, {}, {}, {}
 local wide, me, buyer, tape = {}, nil, nil, {}
 local selected, offset, distance, span, picked = 1, 0, 0, 0, nil
-local queue, timer, combat, whose = {}, nil, false, nil
+local queue, timer, combat, whose, realms = {}, nil, false, nil, nil
 local now = GetServerTime or time
 
 -- Colors by name. A skin swaps the ones that set the mood; green, red and amber always mean the same thing.
@@ -656,6 +656,21 @@ local function buildWindow()
         end)
     end
     empty = stretch(label(window,12,BODY+40,W-24,40,14,"Medium","CENTER","dim"),24)
+    realms = box(window,0,0,412,34)                         -- only shown when the game doesn't say which rules this realm has
+    realms:ClearAllPoints()
+    realms:SetPoint("TOP",window,"TOP",0,-(BODY+92))
+    for j,r in ipairs({{"PvP","pvp"},{"PvE","pve"},{"Roleplay","rp"},{"Roleplay PvP","rppvp"}}) do
+        local b = box(realms,(j-1)*104,0,100,34,"Button")
+        fill(b,"accent")
+        glow(b,0.2)
+        b.realm = r[2]
+        label(b,0,0,100,34,13,"SemiBold","CENTER","white"):SetText(r[1])
+        b:SetScript("OnClick",function()
+            db.realm = r[2]
+            ReloadUI()
+        end)
+    end
+    realms:Hide()
     thumb = box(window,0,0,3,20)
     fill(thumb,"dim")
     window:EnableMouseWheel(true)
@@ -1198,14 +1213,17 @@ end
 -- Picks up alerts that a /reload cut off before they were shown, but not those of another realm or another purse.
 function UI.Resume(player)
     whose = player
+    if db.me ~= player and db.who ~= "" then db.who = player end    -- show whoever just logged in, unless "All characters" was picked
+    db.me = player
     for _,t in ipairs(db.queue) do
         if t.t and not t.shown and now()-t.t < 1800 and t.h == db.house and (t.sig ~= "BUY" or t.who == player) then queue[#queue+1] = t end
     end
     db.queue = queue
 end
 -- Which auction house the prices are for, or what is wrong.
-function UI.House(name,problem)
+function UI.House(name,problem,ask)
     UI.house = name
+    realms:SetShown(ask or false)
     if problem then
         UI.status = problem
         age:SetText(problem)

@@ -380,7 +380,6 @@ local function shelve(house)
         local old, new = {}, type(db.shelves[house]) == "table" and db.shelves[house] or {}
         for _, k in ipairs(perHouse) do old[k], db[k] = db[k], type(new[k]) == "table" and new[k] or {} end
         db.shelves[db.shelf], db.shelves[house] = old, nil
-        db.who = ""
     end
     db.shelf = house
 end
@@ -399,14 +398,14 @@ local function begin()
     end
     if house then shelve(house) end
     data = load(Stonks_Prices, house)
-    if not house then missing = side and P.Realm() == "Hardcore" and "There are no prices for Hardcore realms yet" or side and "Which realm type is this? Type /stonks realm pvp, pve, rp or rppvp" or "Pick a faction first, then /reload"
+    if not house then missing = side and P.Realm() == "Hardcore" and "There are no prices for Hardcore realms yet" or side and "Which realm type do you play on?" or "Pick a faction first, then /reload"
     elseif not data then
         missing = type(Stonks_Prices) == "table" and "Prices for " .. P.Labels[set] .. " " .. side .. " are not here yet. Type /reload, wait 10 minutes, then /reload again"
             or "No prices yet. Run the Stonks updater, then type /reload"
     end
     P.Init(db, side)
     UI.Resume(whoami())
-    UI.House(data and P.Labels[set] .. " " .. side or nil, missing)
+    UI.House(data and P.Labels[set] .. " " .. side or nil, missing, side and not house and P.Realm() ~= "Hardcore")
     if type(Stonks_Prices) == "table" and (Stonks_Prices.tool or 0) < ns.Tool then
         say("There is a newer Stonks updater. Get it at github.com/protohypemusic/stonks")
     end

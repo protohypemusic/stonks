@@ -180,6 +180,31 @@ function UpdateAddon($c, $running) {
     Log "Stonks updated to $($rel.tag_name)"
 }
 
+# A small window with one button per realm type. Gives back 1 to 4, or nothing when it is closed.
+function AskRealm {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    [Windows.Forms.Application]::EnableVisualStyles()
+    $f = New-Object Windows.Forms.Form
+    $f.Text = 'Stonks'; $f.AutoScaleMode = 'Dpi'; $f.ClientSize = New-Object Drawing.Size(420, 236)
+    $f.StartPosition = 'CenterScreen'; $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false; $f.TopMost = $true
+    $f.BackColor = [Drawing.Color]::FromArgb(8, 20, 60); $f.ForeColor = [Drawing.Color]::White; $f.Font = New-Object Drawing.Font('Segoe UI', 11)
+    $l = New-Object Windows.Forms.Label
+    $l.Text = 'Which realm type do you play on?'; $l.Font = New-Object Drawing.Font('Segoe UI Semibold', 14); $l.SetBounds(20, 18, 380, 34); $f.Controls.Add($l)
+    $names = 'PvP', 'PvE', 'Roleplay', 'Roleplay PvP'
+    for ($i = 0; $i -lt 4; $i++) {
+        $b = New-Object Windows.Forms.Button
+        $b.Text = $names[$i]; $b.Tag = "$($i + 1)"; $b.FlatStyle = 'Flat'; $b.FlatAppearance.BorderSize = 0; $b.Cursor = 'Hand'
+        $b.BackColor = [Drawing.Color]::FromArgb(29, 91, 224); $b.FlatAppearance.MouseOverBackColor = [Drawing.Color]::FromArgb(58, 118, 245)
+        $b.SetBounds(20 + 194 * ($i % 2), 68 + 62 * [Math]::Floor($i / 2), 186, 54)
+        $b.Add_Click({ $this.FindForm().Tag = $this.Tag; $this.FindForm().Close() })
+        $f.Controls.Add($b)
+    }
+    $h = New-Object Windows.Forms.Label
+    $h.Text = 'Play on more than one? Pick any. Stonks notices the others.'; $h.Font = New-Object Drawing.Font('Segoe UI', 9); $h.ForeColor = [Drawing.Color]::FromArgb(170, 190, 235); $h.SetBounds(20, 200, 380, 24); $f.Controls.Add($h)
+    [void]$f.ShowDialog()
+    $f.Tag
+}
+
 if ($Uninstall) {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     Write-Host "The updater no longer runs. To remove the rest, delete '$HomeDir' and the Stonks folder in Interface\AddOns."
@@ -199,7 +224,8 @@ if ($Install) {
     $region = 'us'; $wtf = Join-Path $Game 'WTF\Config.wtf'
     if ((Test-Path $wtf) -and ([IO.File]::ReadAllText($wtf) -match 'SET portal "(\w+)"') -and $Matches[1] -eq 'EU') { $region = 'eu' }
     $sets = @{ '1' = 'A'; '2' = 'B'; '3' = 'D'; '4' = 'E' }
-    while (-not $sets[$Realm]) { $Realm = Read-Host '  Which realm type do you play?  1 PvP   2 PvE   3 Roleplay   4 Roleplay PvP' }
+    if (-not $sets[$Realm]) { Write-Host '  Pick your realm type in the window that opens.'; $Realm = AskRealm }
+    if (-not $sets[$Realm]) { Write-Host '  No realm type picked. Nothing was installed.'; return }
     [void](New-Item -ItemType Directory -Force $HomeDir)
     if ((Split-Path -Parent $MyInvocation.MyCommand.Path) -ne $HomeDir) { Copy-Item $MyInvocation.MyCommand.Path (Join-Path $HomeDir 'stonks.ps1') -Force }
     $c = [pscustomobject]@{ game = $Game; region = $region; set = $sets[$Realm]; prices = 0; addon = 0; keys = '' }

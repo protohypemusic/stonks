@@ -11,7 +11,7 @@ An auction house addon for **World of Warcraft: Forever**. It shows live prices 
 1. Download **Stonks-Setup.zip** from the [latest release](https://github.com/protohypemusic/stonks/releases/latest).
 2. Right-click it and choose **Extract All**.
 3. Open the folder and double-click **Install Stonks**. If Windows shows a blue "protected your PC" screen, that is because the file isn't signed: click **More info**, then **Run anyway**.
-4. Type the number of your realm type (PvP, PvE, Roleplay or Roleplay PvP).
+4. Click your realm type: PvP, PvE, Roleplay or Roleplay PvP.
 5. Restart WoW and type `/stonks`.
 
 That's all. New prices and new versions arrive by themselves. Type `/reload` in game to load newer prices.
@@ -51,7 +51,6 @@ To stop it, run **Uninstall Stonks updater** from the setup folder.
 | `/stonks settings` | settings |
 | `/stonks add` or `remove` | an item link or ID on your watchlist |
 | `/stonks ticker`, `sound`, `alerts` | turn these on or off |
-| `/stonks realm pvp` | only if Stonks asks: `pvp`, `pve`, `rp` or `rppvp` |
 
 ## Credits
 
