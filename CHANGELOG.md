@@ -1,5 +1,8 @@
 # Changes
 
+## 0.7.3, December 31, 2026
+- Clearer words on the Cards tab: "Behind its suit" is now "Hasn't risen yet". The other cards of its suit went up, this one didn't.
+
 ## 0.7.2, December 31, 2026
 - Stonks opens on the character you log in with. Pick another one and every tab shows that one, also after a /reload, until you log in again.
 

@@ -98,12 +98,12 @@ local function card(id, i, season, now)
     local pct = floor(math.abs(mine - 1) * 100 + 0.5)
     local many, few = normal and (i.q or 0) >= 1.3 * normal, normal and (i.q or 0) <= 0.75 * normal
     local behind = trend and trend >= 1.08 and mine <= 1.02
-    local rising = trend and suit .. " up " .. floor((trend - 1) * 100 + 0.5) .. "%, this one lags"
+    local rising = trend and suit .. " up " .. floor((trend - 1) * 100 + 0.5) .. "%, this one not yet"
     if mine >= 1.4 then return done("Just jumped", "Up " .. pct .. "% in 3 days. Buying after a jump mostly lost") end
     if many then return done("More listed", "Many more listed than usual, so it may fall") end
     local why = behind and rising or few and mine <= 1.1 and (not trend or trend >= 0.92) and "Running low, price not up yet"
     if why then
-        done(behind and "Behind its suit" or "Running low", why)
+        done(behind and "Hasn't risen yet" or "Running low", why)
         if now >= season.lastBuy and now < season.buyAgain then i.why = "No card buys until " .. L.Day(season.buyAgain) .. ": they crash after the Faire" return end
         if season.decks[id] or i.v < 50000 or (i.a or 0) < 25 then return end  -- decks and the cheap Portals never passed the test
         i.b, i.r, i.ok = i.v, floor(i.v * 1.25), 1
