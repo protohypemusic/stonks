@@ -1,5 +1,12 @@
 # Changes
 
+## 0.7.0, December 31, 2026
+- New Cards tab for Darkmoon cards: how each suit moved in 3 days, which cards lag behind or are running low, which just jumped, and when to sell before the Faire ends.
+- Card buys now follow those patterns, tested on 52 days of prices. No new card buys from the day before the Faire until two days after it.
+- Stonks is about real gold now: tips under 5g are hidden. Settings, Buying, Smallest profit to show changes that, and Any brings the small ones back.
+- Tips of 15g or more on other goods are only shown when the risk is Safe. The riskier ones lost as much as they made.
+- Low level monsters and beasts are left out of the Earn tab.
+
 ## 0.6.2, December 31, 2026
 - Checked against almost 700 real auctions: things that rarely sell are no longer suggested, however cheap they look. The suggested relist prices matched what buyers really paid.
 - The Earn tab tells leatherworkers about Refined Deeprock Salt, one every 3 days with a Salt Shaker.

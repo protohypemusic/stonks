@@ -63,6 +63,57 @@ function L.Points(i)
     if i.bad then points = points == 0 and 1 or points < 3 and 3 or 5 end
     return points
 end
+local months = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"}
+function L.Day(at)                                          -- half a day later, so it is the same date in every American and European time zone
+    local day = (date or os.date)("*t", at + 43200)
+    return months[day.month] .. " " .. day.day
+end
+-- Darkmoon cards move together, one suit at a time. How far each suit moved in the last three days: the middle one of its eight cards.
+local function moved(i)
+    local h = L.List(i.H)
+    local a, b = h[#h - 3], h[#h]
+    return a and a > 0 and b > 0 and b / a or nil
+end
+function L.Suits(items, season)
+    local all, out = {}, {}
+    for id, suit in pairs(season.cards) do
+        local x = items[id] and not season.decks[id] and moved(items[id])
+        if x then
+            all[suit] = all[suit] or {}
+            table.insert(all[suit], x)
+        end
+    end
+    for suit, list in pairs(all) do if #list >= 5 then out[suit] = median(list) end end
+    return out
+end
+-- What a card is doing, and whether that made it a buy. Tested on 52 days, both factions, at market prices: a card that lags behind its
+-- rising suit, or whose listings run low before its price moves, reached 25% more within five days 8 to 9 times in 10. Right before the
+-- Faire closed the same buys lost, and so did buying cards that had just jumped.
+local function card(id, i, season, now)
+    local suit, trend = season.cards[id], season.trend and season.trend[season.cards[id]]
+    local mine, normal = moved(i), usual(i.Q, 2, 5, 3)
+    local function done(text, why) i.doing, i.why = text, why end
+    i.suit, i.mv, i.qn = suit, mine and mine - 1, normal
+    if not mine then return done("Too few prices", "Not enough prices yet to say") end
+    local pct = floor(math.abs(mine - 1) * 100 + 0.5)
+    local many, few = normal and (i.q or 0) >= 1.3 * normal, normal and (i.q or 0) <= 0.75 * normal
+    local behind = trend and trend >= 1.08 and mine <= 1.02
+    local rising = trend and suit .. " up " .. floor((trend - 1) * 100 + 0.5) .. "%, this one lags"
+    if mine >= 1.4 then return done("Just jumped", "Up " .. pct .. "% in 3 days. Buying after a jump mostly lost") end
+    if many then return done("More listed", "Many more listed than usual, so it may fall") end
+    local why = behind and rising or few and mine <= 1.1 and (not trend or trend >= 0.92) and "Running low, price not up yet"
+    if why then
+        done(behind and "Behind its suit" or "Running low", why)
+        if now >= season.lastBuy and now < season.buyAgain then i.why = "No card buys until " .. L.Day(season.buyAgain) .. ": they crash after the Faire" return end
+        if season.decks[id] or i.v < 50000 or (i.a or 0) < 25 then return end  -- decks and the cheap Portals never passed the test
+        i.b, i.r, i.ok = i.v, floor(i.v * 1.25), 1
+        i.g = floor(math.max(1, math.min(3, 0.15 * (i.q or 0), 0.5 * (i.f or 0))))
+        return
+    end
+    if mine >= 1.08 then return done("Rising", "Up " .. pct .. "% in 3 days, along with its suit") end
+    if mine <= 0.92 then return done("Falling", "Down " .. pct .. "% in 3 days") end
+    done("Steady", "About the same as 3 days ago")
+end
 -- How often buys of each grade made money: first what the test found, then corrected by what really happened on this auction house in the
 -- last three weeks. The updater counts that again with every price update.
 local grades = {{0.82, 0}, {0.62, 0}, {0.51, 0}}
@@ -76,6 +127,7 @@ function L.Score(text)
     end
 end
 function L.Grade(i)
+    if i.k == "card" then return i.ok and 2 or nil end
     if not i.zs then return nil end
     local points = L.Points(i)
     return points == 0 and 1 or points < 3 and 2 or 3
@@ -97,17 +149,21 @@ end
 local SELLS = 40
 -- Works out what to pay, what to ask, how many, and the risk. Tested on past prices of one auction house (US PvP, Horde).
 function L.Study(id, i, season, now)
-    local card, faire = season.cards[id], season.faire[id]
-    local top = card and i.e or i.v                         -- few cards are listed, so one cheap one drags the market value down
+    if season.cards[id] then
+        i.k, i.t = "card", usual(i.H, 2, 15, 7)
+        if now < season.faireEnds then i.d = season.sellBy end
+        card(id, i, season, now)
+        return i
+    end
+    local faire, top = season.faire[id], i.v
     i.m = top
     local week = usual(i.H, 1, 4, 3)
     local target = week and math.min(top * 0.98, week)
     local normal = usual(i.Q, 2, 8, 5)
     if target then
         i.b, i.r = floor(target * 0.95 / 1.1), floor(target)
-        if normal and not card and (i.q or 0) >= (season.watched[id] and 2 or 1.5) * normal then i.fl = 1 end
-        local closed = card and now >= season.sellBy and now < season.buyAgain
-        if (i.a or 0) >= (card and 25 or SELLS) and (card or (i.f or 0) >= 8 and (trade[i.z] or gear[i.z])) and not closed and i.v >= 100 then i.ok = 1 end
+        if normal and (i.q or 0) >= (season.watched[id] and 2 or 1.5) * normal then i.fl = 1 end
+        if (i.a or 0) >= SELLS and (i.f or 0) >= 8 and (trade[i.z] or gear[i.z]) and i.v >= 100 then i.ok = 1 end
         if i.p <= target * 0.95 / 1.1 * 1.5 then
             local lows, reached, n = L.List(i.L), false, 0
             for j = #lows - 7, #lows - 1 do
@@ -131,21 +187,18 @@ function L.Study(id, i, season, now)
     -- Learn from mistakes: when earlier dips of this very item mostly lost money, later ones did too (tested on both factions).
     -- A good record did not make the next buy any safer, so it never raises the grade.
     local won, lost = (i.R or ""):match("^(%d+),(%d+)$")
-    if won and not card then
+    if won then
         i.won, i.lost = tonumber(won), tonumber(lost)
         if i.won + i.lost >= 2 and i.won < 0.4 * (i.won + i.lost) then
             i.bad = 1
             if i.zs and L.Points(i) >= 5 then i.ok = nil end
         end
     end
-    local g = not card and L.Grade(i)
-    if gear[i.z] and not card and i.ok and g ~= 1 then i.ok, i.gear = nil, 1 end
+    local g = L.Grade(i)
+    if gear[i.z] and i.ok and g ~= 1 then i.ok, i.gear = nil, 1 end
     if g and i.ok and grades[g][2] >= 60 and grades[g][1] < 0.45 then i.ok, i.off = nil, 1 end      -- this grade keeps losing here lately
     i.t = usual(i.H, 2, 15, 7)
-    if card then
-        i.k = "card"
-        if now < season.sellBy then i.d = season.sellBy end
-    elseif faire and now < season.faireEnds then i.k, i.d = "faire", season.faireEnds end
+    if faire and now < season.faireEnds then i.k, i.d = "faire", season.faireEnds end
     return i
 end
 -- The price that sets off a sell alert: 30% over the last two weeks and at least 20% over what was paid.
@@ -163,16 +216,15 @@ function L.BreakEven(paid)
     return math.ceil(paid * 100 / 95)
 end
 
-local months = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"}
 function L.Buy(i)
-    return i.ok and i.b and i.v and i.p <= i.b and i.p <= i.v * 0.92
+    return i.ok and i.b and i.v and i.p <= i.b and (i.k == "card" or i.p <= i.v * 0.92)
 end
 function L.Signal(i, owned, now)
     if owned > 0 then
         if not i.c and i.p * owned < 10000 then return "HOLD", "Small stack" end
         if i.d and now >= i.d - 172800 then
-            local day = (date or os.date)("*t", i.d)
-            return "SELL", "Sell before " .. months[day.month] .. " " .. day.day ..
+            if now >= i.d then return "SELL", "Sell now. Prices fell hard after the last Faire closed" end
+            return "SELL", "Sell before " .. L.Day(i.d) ..
                 ", prices fell hard after the last Faire"
         end
         if i.s and i.p >= i.s then return "SELL", "Hit your sell price" end
@@ -181,10 +233,14 @@ function L.Signal(i, owned, now)
         end
         return "HOLD", i.s and "Sell alert at " .. L.Money(i.s) or "No sell price yet"
     end
+    if i.k == "card" then
+        if L.Buy(i) then return "BUY", i.why .. ". Relist up to " .. L.Money(i.r) end
+        return "WAIT", i.ok and i.why .. ". Buy under " .. L.Money(i.b) or i.why or "Not enough prices yet to say"
+    end
     local reason = i.b and "Buy under " .. L.Money(i.b) or "No buy price"
     if i.fl and i.b and i.p <= i.b then return "WAIT", "Many more listed than usual, may fall further" end
     if i.bad and not i.ok and i.b and i.p <= i.b then return "WAIT", "Cheap, but it paid off only " .. i.won .. " of " .. i.won + i.lost .. " times before" end
-    if not i.ok and i.k ~= "card" and (i.a or 0) < SELLS and i.b and i.p <= i.b then return "WAIT", "Cheap, but these rarely sell" end
+    if not i.ok and (i.a or 0) < SELLS and i.b and i.p <= i.b then return "WAIT", "Cheap, but these rarely sell" end
     if i.gear and i.b and i.p <= i.b then return "WAIT", "Cheap, but gear is only worth it when the risk is Safe" end
     if i.off and i.b and i.p <= i.b then return "WAIT", "Cheap, but buys this risky keep losing lately" end
     if L.Buy(i) then
@@ -247,6 +303,10 @@ function L.Fit(i, gold, share)
 end
 
 function L.Risk(i)
+    if i.k == "card" then
+        if not i.ok then return nil end
+        return "Riskier", "Cards like this reached the relist price 8 to 9 times in 10, but they crash after the Faire", 1
+    end
     if not i.zs then return nil end
     local points, g = L.Points(i), L.Grade(i)
     local tag = names[g]
@@ -268,9 +328,16 @@ function L.Worth(i, n)
     return i.r and (i.r * 0.95 - i.p) * (n or i.g or 1) or 0
 end
 
--- The smallest profit worth listing: less for a character with little gold.
-function L.Floor(gold)
+-- The smallest profit worth listing: what the player chose, or with "Any" a little, and less for a character with little gold.
+function L.Floor(gold, least)
+    if (least or 0) > 0 then return least end
     return math.max(500, math.min(5000, (gold or 2500000) * 0.002))
+end
+
+-- Big buys of ordinary goods won as often as small ones, but their losses were big too: only the Safe ones made gold.
+local BIG = 150000
+function L.TooBig(i, n)
+    return i.k ~= "card" and L.Grade(i) ~= 1 and L.Worth(i, n) >= BIG
 end
 
 -- The cheapest way to get a reagent: a vendor, the auction house, or making it from a recipe this character knows.
@@ -293,16 +360,17 @@ local skills = {[182]="Herbalism", [186]="Mining", [393]="Skinning"}
 local GATHERED, KILLS = 40, 60
 -- Ways to earn for one character, best first: gather, hunt, craft, or buy from a vendor and sell on.
 -- One session is taken as 40 gathered or 60 kills, and never more than a tenth of what sells in a day.
-function L.Earn(d, quote, p, share, zone, recipes)
+function L.Earn(d, quote, p, share, zone, recipes, least)
     local list, away = {}, d.home[p.side == "Horde" and "Alliance" or "Horde"]
     local horde = p.side == "Horde"
+    local bar, low = L.Floor(0, least), (least or 0) > 0 and math.min(50, (p.l or 60) - 10) or 0    -- no low level monsters when it is about real gold
     local function net(i) return math.min(i.p, i.v or i.p) * 0.98 * 0.95 end
     local function add(sig, id, reason, n, each, cost)
         local i = quote(id)
         n = floor(math.min(n, i.f and math.max(1, i.f * 0.1) or 1) + 0.5)
         if cost > 0 and p.g then n = math.min(n, floor(p.g * share / 100 / cost)) end
         local could = floor(n * each)
-        if n >= 1 and could >= 500 then
+        if n >= 1 and could >= bar then
             list[#list + 1] = {id=id, i=i, sig=sig, reason=reason, n=n, cost=cost * n, could=could,
                 owned=0, up=0, holders={}, listed={}, held="", earn=true}
         end
@@ -321,7 +389,7 @@ function L.Earn(d, quote, p, share, zone, recipes)
     local best = {}
     for _, g in ipairs(d.skin) do                            -- item, 393, skill, chance, map, level
         local rank = p.k and p.k[393]
-        if rank and rank >= g[3] and (p.l or 60) + 1 >= g[6] and not away[g[5]] and (not best[g[1]] or g[4] > best[g[1]][4]) then best[g[1]] = g end
+        if rank and rank >= g[3] and (p.l or 60) + 1 >= g[6] and g[6] >= low and not away[g[5]] and (not best[g[1]] or g[4] > best[g[1]][4]) then best[g[1]] = g end
     end
     for id, g in pairs(best) do
         local i = quote(id)
@@ -329,7 +397,7 @@ function L.Earn(d, quote, p, share, zone, recipes)
     end
     best = {}
     for _, g in ipairs(d.drops) do                           -- the best chance among monsters this character can kill
-        if p.l and g[2] <= p.l + 1 and not away[g[4]] and (not best[g[1]] or g[3] > best[g[1]][3]) then best[g[1]] = g end
+        if p.l and g[2] <= p.l + 1 and g[2] >= low and not away[g[4]] and (not best[g[1]] or g[3] > best[g[1]][3]) then best[g[1]] = g end
     end
     for id, g in pairs(best) do
         local i = quote(id)

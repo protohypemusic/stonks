@@ -42,6 +42,13 @@ local function change(i)
     if n < 10 then return tint(C.dim,"usual") end
     return tint(x > 0 and C.amber or C.green, (n > 300 and "300%+" or n .. "%") .. (x > 0 and " over" or " under"))
 end
+-- For a card the last three days say more than what was usual, as they climb and crash with the Faire.
+local function lately(i)
+    if i.k ~= "card" or not i.mv then return change(i) end
+    local n = math.floor(math.abs(i.mv)*100+0.5)
+    if n < 8 then return tint(C.dim,"steady") end
+    return tint(i.mv > 0 and C.green or C.red,(i.mv > 0 and "up " or "down ") .. n .. "%")
+end
 local function gain(n)
     if not n then return tint(C.dim,"-") end
     return tint(n < 0 and C.red or C.green, (n > 0 and "+" or "") .. money(n))
@@ -247,7 +254,8 @@ local function showQuote(r)
     quote.change:ClearAllPoints()
     quote.change:SetPoint("TOPLEFT",quote.body,"TOPLEFT",24+math.ceil(quote.price:GetStringWidth()),-59)
     local x = L.Versus(i)
-    quote.change:SetText(x and (math.abs(x) < 0.095 and tint(C.dim,"about its usual price") or change(i) .. tint(C.dim," its usual price")) or "")
+    if i.k == "card" and i.mv then quote.change:SetText(lately(i) .. tint(C.dim," in 3 days"))
+    else quote.change:SetText(x and (math.abs(x) < 0.095 and tint(C.dim,"about its usual price") or change(i) .. tint(C.dim," its usual price")) or "") end
     local own = r.owned .. (r.up > 0 and r.up < r.owned and " (" .. r.up .. " listed)" or "")
     local function pair(k,v) return tint(C.dim,k .. " ") .. v .. "   " end
     if r.stats then
@@ -294,12 +302,14 @@ local function buildQuote()
     end
 end
 
-local titles = {"Portfolio","Buy","Market","Earn"}
+local titles = {"Portfolio","Buy","Market","Earn","Cards"}
+local spots = {1,2,4,5,3}                                    -- where each tab stands in the row
 local columns = {
     {{"Signal",60},{"Item",200},{"Held by",98,true},{"Qty",42},{"Cheapest",90},{"Vs usual",80},{"Profit",98}},
     {{"Signal",60},{"Item",182},{"Risk",100,true},{"Cheapest",82},{"How many",68},{"Costs",84},{"Could make",92}},
     {{"Signal",60},{"Item",236},{"Cheapest",96},{"Vs usual",88},{"Usual",96},{"Past dips",92}},
-    {{"Way",60},{"Item",206},{"Cheapest",84},{"Sells a day",84},{"How many",74},{"Costs",68},{"Could make",92}}
+    {{"Way",60},{"Item",206},{"Cheapest",84},{"Sells a day",84},{"How many",74},{"Costs",68},{"Could make",92}},
+    {{"Signal",60},{"Item",196},{"Cheapest",88},{"3 days",74},{"Listed",118},{"Doing",132}}
 }
 local function width(j,col) return col[2] + (j == 2 and W-700 or 0) end      -- a wider window gives the room to the names
 -- What each heading sorts by. Text starts A to Z, numbers start biggest first.
@@ -320,9 +330,12 @@ local sorts = {
     ["Could make"]=function(r) return r.could end,
     ["Sells a day"]=function(r) return r.i.f end,
     Usual=function(r) return r.i.t end,
+    ["3 days"]=function(r) return r.i.mv end,
+    Listed=function(r) return r.i.q end,
+    Doing=function(r) return r.i.doing end,
     ["Past dips"]=function(r) return r.i.won and r.i.won/(r.i.won+r.i.lost) end
 }
-local function textual(name) return name == "Signal" or name == "Way" or name == "Risk" or name == "Item" or name == "Held by" end
+local function textual(name) return name == "Signal" or name == "Way" or name == "Risk" or name == "Item" or name == "Held by" or name == "Doing" end
 local shown = {}
 -- The buys that suit one character's gold, most profitable first. Watched items that are not a buy yet follow.
 local function fitted()
@@ -338,7 +351,8 @@ local function fitted()
                 copy.n, copy.cost, copy.could = n, n*i.p, L.Worth(i,n)
                 copy.stats = {{"Buy",n .. " for " .. money(copy.cost)},{"Could make",gain(copy.could)}}
                 if L.Risk(i) then copy.stats[3] = {"Risk",danger(i)} end
-                if copy.could >= L.Floor(gold) or r.watched then buys[#buys+1] = copy end
+                if i.k == "card" then copy.stats[4] = {"In","5 days"} end
+                if copy.could >= L.Floor(gold,db.least) or r.mine then buys[#buys+1] = copy end
             else rest[#rest+1] = copy end
         end
     end
@@ -401,10 +415,12 @@ local function arrange()
     end)
 end
 local blanks = {"Nothing here worth listing.",
-    "Nothing worth buying with this much gold right now. Try the Earn tab.", "No item with that name in the prices.",
-    "Nothing found yet. Open your profession windows once, so Stonks learns your recipes."}
+    "Nothing worth buying right now. Settings, Buying, sets the smallest profit to show.", "No item with that name in the prices.",
+    "Nothing found yet. Open your profession windows once, so Stonks learns your recipes.",
+    "No card prices yet."}
 local notes = {[2]="First check the next cheapest listing is at least 15% higher. Use a big city's auction house.",
     [3]="Under usual is cheap, over usual is pricey. Past dips: how often it bounced back within a week.",
+    [5]="",
     [4]="Could make: 40 gathered, 60 kills or up to 10 made or bought, sold just under today's cheapest."}
 local function cells(f, header)
     f.cells = {}
@@ -429,6 +445,11 @@ local function paint(f,r)
             values[3],values[4],values[5],values[6],values[7] = r.sig == "BUY" and danger(i) or i.b and tint(C.dim,"under " .. money(i.b)) or "",money(i.p),r.n or "-",money(r.cost),gain(r.could)
         elseif selected == 4 then
             values[4],values[5],values[6],values[7] = i.f or "-",r.n,r.cost > 0 and money(r.cost) or tint(C.green,"Free"),gain(r.could)
+        elseif selected == 5 then
+            local n = i.mv and math.floor(math.abs(i.mv)*100+0.5)
+            values[4] = not n and tint(C.dim,"-") or n < 8 and tint(C.dim,"steady") or tint(i.mv > 0 and C.green or C.red,(i.mv > 0 and "+" or "-") .. n .. "%")
+            values[5] = (i.q or 0) .. (i.qn and tint(C.dim," (usual " .. math.floor(i.qn+0.5) .. ")") or "")
+            values[6] = tint(r.sig == "BUY" and C.green or i.doing == "Just jumped" and C.red or i.doing == "More listed" and C.amber or C.dim,i.doing or "-")
         else
             values[4],values[5] = change(i),money(i.t)
             values[6] = i.won and tint(i.bad and C.red or C.text,i.won .. " of " .. i.won+i.lost) or tint(C.dim,"-")
@@ -466,7 +487,7 @@ local function render()
         b.text:SetTextColor(rgb(j == selected and C.white or C.dim))
     end
     note:SetShown(notes[selected] ~= nil)
-    note:SetText(selected == 3 and not ns.Scored() and "To see past dips, run Install Stonks from the newest download once." or notes[selected] or "")
+    note:SetText(selected == 3 and not ns.Scored() and "To see past dips, run Install Stonks from the newest download once." or selected == 5 and ns.Cards() or notes[selected] or "")
     picker:SetShown(selected == 1 and #people > 0 or (selected == 2 or selected == 4) and #traders > 0)
     search:SetShown(selected == 3)
     totalUp()
@@ -511,7 +532,7 @@ end
 local function requote(fresh)
     local keep
     if not fresh and picked then
-        for _,list in ipairs({shown,lists[1],lists[2],lists[3]}) do
+        for _,list in ipairs({shown,lists[1],lists[2],lists[3],lists[5]}) do
             for _,r in ipairs(list) do
                 if r.id == picked then keep = keep or r end
             end
@@ -664,10 +685,10 @@ local function buildWindow()
     local strip = stretch(box(window,0,TABS,W,28),0)
     back(fill(strip,"strip"))
     for j,title in ipairs(titles) do
-        local b = box(strip,(j-1)*116,0,116,28,"Button")
+        local b = box(strip,(spots[j]-1)*92,0,92,28,"Button")
         tabs[j] = b
         b.active = fill(b,"accent")
-        b.text = label(b,0,0,116,28,14,"SemiBold","CENTER")
+        b.text = label(b,0,0,92,28,14,"SemiBold","CENTER")
         b.text:SetText(title)
         b:SetScript("OnClick",function() open(j) end)
     end
@@ -872,7 +893,7 @@ local function populate(all)
             drag(f,bar,"ticker")
         end
         bind(f,r)
-        f.text:SetText(tint(C.white,r.i.n) .. "  " .. money(r.i.p) .. "  " .. change(r.i) .. (math.abs(L.Versus(r.i) or 0) >= 0.095 and tint(C.dim," usual") or ""))
+        f.text:SetText(tint(C.white,r.i.n) .. "  " .. money(r.i.p) .. "  " .. lately(r.i) .. (r.i.k == "card" and r.i.mv and tint(C.dim," in 3 days") or math.abs(L.Versus(r.i) or 0) >= 0.095 and tint(C.dim," usual") or ""))
         local width = 34 + math.ceil(f.text:GetStringWidth())
         local act = r.sig == "BUY" or r.sig == "SELL"
         f.sig:SetShown(act)
@@ -1005,7 +1026,7 @@ end
 function UI.Settings()
     between("scale",60,150) between("alpha",40,100) between("w",700,1200) between("n",5,24)
     between("tickscale",60,200) between("tickw",400,2400) between("speed",0,200) between("stay",3,30)
-    between("minbuy",1000,1000000) between("share",5,100)
+    between("least",0,1000000) between("share",5,100)
     if db.show ~= "Mine" and db.show ~= "Buy / Sell" then db.show = "All" end
     if db.risk ~= "No gambles" and db.risk ~= "Safe only" then db.risk = "All" end
     db.n, db.w = math.floor(db.n), math.floor(db.w)
@@ -1203,7 +1224,7 @@ local function buildOptions()
     start(4)
     toggle("fit","Fit buys to my gold","Suggests how many each character can afford",true)
     stepper("share","Most gold on one item",nil,step({10,20,30,40,50,75,100}),percent,true)
-    stepper("minbuy","Smallest profit to alert me for","Lower on characters with little gold",step({5000,10000,20000,50000,100000}),money,true)
+    stepper("least","Smallest profit to show","Any also shows small tips",step({0,50000,100000,150000,200000,300000,500000}),function(v) return v == 0 and "Any" or v/10000 .. "g" end,true)
     choice("risk","Risk to show",{"All","No gambles","Safe only"},78,true)
     toggle("worn","List gear I'm wearing","Marked EQUIPPED, never a sell alert",true)
 

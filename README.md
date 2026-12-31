@@ -23,6 +23,7 @@ To get the most out of it, do these once on each character: open your bank, your
 - **Portfolio**: what you own, what it is worth and your profit. Says when something is in the bank or the mail.
 - **Buy**: items selling well under their usual price, how many to buy for the gold you have, and a risk tag.
 - **Market**: what is far over or under its usual price, the best sellers, items worth following, and a search over every item. Shows how often each one bounced back after getting cheap. Add your own with `/stonks add` and an item link.
+- **Cards**: every Darkmoon card, how its suit moved in 3 days, which ones lag behind or just jumped, and when to sell before the Faire ends.
 - **Earn**: ways to make gold with your level, skills and recipes, also with no gold to start with.
 - **Settings**: the gear button. Sizes, colors, ticker, alerts, budget and risk.
 
@@ -33,6 +34,10 @@ Prices are for the big city auction houses. The neutral ones, such as Booty Bay,
 The rules were tested on seven weeks of past prices from one auction house (US PvP, Horde). In weeks that were not used to choose the rules, buys tagged **Safe** made money 82% of the time, **Riskier** 62% and **Gamble** 51%. On US PvP Alliance, which was not used to choose them either, Safe won 81%. Other auction houses may behave differently, and nothing is certain. Don't bet gold you need.
 
 The rules were also checked against almost 700 real auctions. The relist prices matched what buyers paid, and things with a low sale rate mostly came back unsold, so those are not suggested.
+
+Stonks shows tips that could make 5g or more. From 15g up, tips on ordinary goods are only shown when they are Safe, because the riskier ones lost as much as they made. You can change the 5g in Settings.
+
+**Darkmoon cards** have rules of their own, tested on 52 days and both factions. A card that lagged behind its rising suit, or was running low before its price moved, reached 25% more within five days 8 to 9 times in 10. In the week the December Faire closed the same buys mostly lost, so Stonks stops suggesting cards the day before a Faire opens and starts again two days after it closes. Only one such crash has been seen so far, so be careful.
 
 Stonks also keeps a record of each item: how often it bounced back after getting cheap. The updater works it out again from the last seven weeks with every price update. Items that mostly lost money get a worse grade, because in the test they kept losing. A good record does not raise the grade, because that did not help.
 

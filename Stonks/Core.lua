@@ -3,8 +3,8 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 -- Every setting and its starting value. The Settings window and /stonks change them; "Reset" brings these back.
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
-    alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=8, minbuy=20000, fit=true, share=30, risk="All"}
-ns.Version = "0.6.2"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+    alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=8, least=50000, fit=true, share=30, risk="All"}
+ns.Version = "0.7.0"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -41,8 +41,11 @@ end
 local function quiet(i, sig, value, close, gold)
     if sig == "BUY" then
         local n = db.fit and L.Fit(i, gold, db.share) or i.g or 1
-        local bar = close and db.minbuy / 4 or db.minbuy
-        if db.fit and gold then bar = math.min(bar, math.max(2000, gold * 0.03)) end
+        local bar = db.least
+        if bar <= 0 then
+            bar = close and 5000 or 20000
+            if db.fit and gold then bar = math.min(bar, math.max(2000, gold * 0.03)) end
+        end
         return n < 1 or L.Worth(i, n) < bar or not L.Dares(i, db.risk), n < 1
     end
     return sig == "HOLD" and value < 10000
@@ -138,18 +141,33 @@ local function zone(map)
 end
 function ns.Earn(p)
     p.side, p.faire = side, now() >= Season.faireOpens and now() < Season.faireEnds
-    return L.Earn(ns.Facts, quote, p, db.fit and db.share or 100, zone, db.recipes[p.name])
+    return L.Earn(ns.Facts, quote, p, db.fit and db.share or 100, zone, db.recipes[p.name], db.least)
+end
+-- One line about the cards: when to be out, and how each suit moved in three days.
+function ns.Cards()
+    if not data then return "" end
+    local t, text, parts = now(), nil, {}
+    if t < Season.sellBy then
+        local n = math.floor((Season.sellBy - t) / 86400)
+        text = "Sell cards by " .. L.Day(Season.sellBy - 86400) .. (n > 1 and ", " .. n .. " days left" or ", almost no time left")
+    elseif t < Season.buyAgain then text = "Sell what you have. Don't buy before " .. L.Day(Season.buyAgain)
+    else text = "Next Faire not known yet" end
+    for _, suit in ipairs({"Warlords", "Elementals", "Beasts", "Portals"}) do
+        local x = Season.trend and Season.trend[suit]
+        if x then parts[#parts + 1] = suit .. (" %+d%%"):format(math.floor((x - 1) * 100 + 0.5)) end
+    end
+    return text .. (parts[1] and ". Last 3 days: " .. table.concat(parts, ", ") or "")
 end
 
 function ns.Scored() return data and data.R ~= nil end
 -- What stands out today, picked from every item once per price file: far over or under the usual price, and where most gold changes hands.
 local market, latest = {}, {}
 local function movers()
-    if market.of == data then return market end
+    if market.of == data and market.least == db.least then return market end
     local all = {}
-    market = {of=data, over={}, rest={}}
+    market = {of=data, least=db.least, over={}, rest={}}
     for id, i in pairs(data.items) do
-        if (i.f or 0) >= 20 and i.v >= 500 and (i.a or 0) >= 40 and i.H and not Season.cards[id] then
+        if (i.f or 0) >= 20 and i.v >= (db.least > 0 and 10000 or 500) and (i.a or 0) >= 40 and i.H and not Season.cards[id] then
             local x = L.Versus(quote(id))
             if x then all[#all + 1] = {id=id, gold=i.f * i.v, over=x, under=-x} end
         end
@@ -183,8 +201,9 @@ local function pick(rows, gold)
         local i = r.i
         if r.sig == "SELL" and not r.worn then sells[#sells + 1] = r
         elseif r.sig == "BUY" then
-            if L.Dares(i, db.risk) and L.Fit(i, gold, db.share) >= 1 then buys[#buys + 1] = r end
-        elseif r.owned == 0 and i.ok and i.k ~= "card" and not i.fl and not i.bad and i.b and i.p > i.b and i.p <= i.b * 1.15 and L.Grade(i) then near[#near + 1] = r end
+            local n = L.Fit(i, gold, db.share)
+            if L.Dares(i, db.risk) and n >= 1 and (L.Worth(i, n) >= db.least or r.mine) then buys[#buys + 1] = r end
+        elseif r.owned == 0 and i.ok and i.k ~= "card" and not i.fl and not i.bad and i.b and i.p > i.b and i.p <= i.b * 1.15 and L.Grade(i) and (db.least <= 0 or L.Worth(i) >= db.least and not L.TooBig(i)) then near[#near + 1] = r end
     end
     table.sort(sells, function(a, b)
         if a.value ~= b.value then return a.value > b.value end
@@ -331,8 +350,11 @@ local function recompute()
                 sig, reason = "EQUIPPED", stuck[id] and "Wearing it. Soulbound, can't be sold"
                     or "Wearing it. Would sell for about " .. L.Money(i.p * 0.98 * 0.95)
             elseif on > 0 then reason = reason .. " (plus one worn)" end
-            if sig == "BUY" and not watched[id] and L.Worth(i) < math.min(5000, math.max(500, (gold or 0) * 0.003)) then
-                sig = "WAIT"                                -- a few coppers are only worth it when you have few
+            if sig == "BUY" and L.TooBig(i, L.Fit(i, db.fit and gold or nil, db.share)) then
+                sig, reason = "WAIT", "Cheap, but big buys only paid off when Safe"
+            elseif sig == "BUY" and not db.mine[id] and (db.least > 0 or not watched[id]) and
+                L.Worth(i) < (db.least > 0 and db.least or math.min(5000, math.max(500, (gold or 0) * 0.003))) then
+                sig, reason = "WAIT", "Cheap, but there is little to earn on it"
             end
             if all > 0 or on > 0 or watched[id] or extra[id] or sig == "BUY" then
                 local extra = db.mine[id]
@@ -342,7 +364,7 @@ local function recompute()
                 if sig == "BUY" and old and old.sig == "BUY" and not old.quiet then current[id].quiet = false end   -- told once: gold going up and down is no reason to tell it again
                 if broke and old and old.sig == "BUY" then current[id] = old end      -- told already, on a richer character
                 local row = {id=id, i=i, owned=all, holders=holders, listed=listed, up=up, places=places, held=L.HeldBy(holders), value=cost,
-                    profit=gain, sig=sig, reason=reason, watched=watched[id] ~= nil, ts=seen and math.max(seen.t, data.ts) or data.ts}
+                    profit=gain, sig=sig, reason=reason, watched=watched[id] ~= nil, mine=db.mine[id] or nil, ts=seen and math.max(seen.t, data.ts) or data.ts}
                 if sig == "EQUIPPED" then
                     holders[player] = on
                     row.owned, row.value, row.worn, row.held = on, i.p * on, true, L.First(player)
@@ -365,7 +387,7 @@ local function recompute()
         return a.id < b.id
     end)
     for _, id in ipairs(watch) do
-        if rows[id].sig == "WAIT" then buys[#buys+1] = rows[id] end
+        if rows[id].sig == "WAIT" and (not Season.cards[id] or db.mine[id]) then buys[#buys+1] = rows[id] end
     end
     local tape, listed, all = pick(rows, db.fit and gold or nil), {}, {}
     local function list(row)
@@ -375,6 +397,15 @@ local function recompute()
     for _, id in ipairs(market) do list(rows[id]) end
     for _, id in ipairs(watch) do list(rows[id]) end
     latest = rows
+    local deck, order = {}, {BUY=1, SELL=2, HOLD=3, LISTED=4}
+    for id in pairs(Season.cards) do if rows[id] then deck[#deck+1] = rows[id] end end
+    table.sort(deck, function(a, b)                         -- buys, then yours, then the suit that rises fastest
+        local x, y = order[a.sig] or 5, order[b.sig] or 5
+        if x ~= y then return x < y end
+        x, y = Season.trend[a.i.suit] or 0, Season.trend[b.i.suit] or 0
+        if x ~= y then return x > y end
+        return a.id < b.id
+    end)
     if player then db.own[player] = own end                 -- for when you look from another character
     local profiles = {}
     for name, p in pairs(db.chars) do
@@ -387,7 +418,7 @@ local function recompute()
         profiles[name] = profiles[name] or {name=name}
         if name ~= player then profiles[name].g = g end
     end
-    UI.Update({portfolio, buys, all, {}}, tape, totals, player, profiles)
+    UI.Update({portfolio, buys, all, {}, deck}, tape, totals, player, profiles)
     age()
     for id, old in pairs(db.last) do                        -- a buy that comes and goes within six hours is told once
         if old.sig == "BUY" and old.t and t - old.t < 21600 and (not current[id] or current[id].sig == "WAIT") then current[id] = old end
@@ -531,6 +562,7 @@ local function begin()
     if house then shelve(house) end
     data = load(Stonks_Prices, house)
     L.Score(data and data.R)
+    Season.trend = data and L.Suits(data.items, Season) or {}
     if not house then missing = side and P.Realm() == "Hardcore" and "There are no prices for Hardcore realms yet" or side and "Which realm type do you play on?" or "Pick a faction first, then /reload"
     elseif not data then
         missing = type(Stonks_Prices) == "table" and "Prices for " .. P.Labels[set] .. " " .. side .. " are not here yet. Type /reload, wait 10 minutes, then /reload again"
