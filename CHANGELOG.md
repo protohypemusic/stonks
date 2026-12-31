@@ -1,5 +1,8 @@
 # Changes
 
+## 0.5.0, December 31, 2026
+- A short walkthrough the first time you play with Stonks. See it again with the ? in the window or `/stonks tour`.
+
 ## 0.4.2, December 31, 2026
 - Pick your realm type with a button, in the installer and in the game.
 - Fixed: the Portfolio kept showing the last character you picked after you logged in on another one.

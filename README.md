@@ -14,7 +14,7 @@ An auction house addon for **World of Warcraft: Forever**. It shows live prices 
 4. Click your realm type: PvP, PvE, Roleplay or Roleplay PvP.
 5. Restart WoW and type `/stonks`.
 
-That's all. New prices and new versions arrive by themselves. Type `/reload` in game to load newer prices.
+The first time, a short walkthrough shows you around. New prices and new versions arrive by themselves. Type `/reload` in game to load newer prices.
 
 To get the most out of it, do these once on each character: open your bank, your mailbox and your profession windows. Stonks then knows what you have, what you paid and what you can make. If you use TradeSkillMaster, it reads your other characters from there.
 
@@ -48,6 +48,7 @@ To stop it, run **Uninstall Stonks updater** from the setup folder.
 | | |
 |---|---|
 | `/stonks` | open or close the window |
+| `/stonks tour` | the walkthrough again |
 | `/stonks settings` | settings |
 | `/stonks add` or `remove` | an item link or ID on your watchlist |
 | `/stonks ticker`, `sound`, `alerts` | turn these on or off |

@@ -2,7 +2,7 @@
 ## Title: Stonks
 ## Notes: Auction house ticker, portfolio and buy, sell and hold alerts. Type /stonks. Data by Umbral Market, umbralmarket.com/forever
 ## Author: protohypemusic
-## Version: 0.4.2
+## Version: 0.5.0
 ## X-License: GPL-3.0-or-later
 ## X-Website: https://github.com/protohypemusic/stonks
 ## SavedVariables: StonksDB
@@ -16,4 +16,5 @@ Season.lua
 Logic.lua
 Player.lua
 UI.lua
+Tour.lua
 Core.lua

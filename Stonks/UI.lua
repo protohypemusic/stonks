@@ -591,7 +591,7 @@ local function buildWindow()
     local art = head:CreateTexture(nil,"ARTWORK")
     art:SetTexture(MEDIA .. "header")
     art:SetSize(TOP*2,TOP)
-    art:SetPoint("TOPRIGHT",-56,0)
+    art:SetPoint("TOPRIGHT",-82,0)
     label(head,14,9,300,32,28,"SemiBold",nil,"white"):SetText("STONKS")
     age = label(head,14,41,470,18,12)
     summary = {}
@@ -622,6 +622,13 @@ local function buildWindow()
     tooth(4,4,0,"ink")
     tooth(4,4,math.pi/4,"ink")
     wheel:SetScript("OnClick",function() UI.Options() end)
+
+    local help = right(box(head,0,0,22,22,"Button"),head,58,6)
+    fill(help,"ink",0.8)
+    label(help,0,0,22,22,13,"SemiBold","CENTER","white"):SetText("?")
+    glow(help,0.2)
+    help.help = true
+    help:SetScript("OnClick",function() UI.Tour() end)
 
     buildQuote()
 
@@ -922,7 +929,10 @@ function UI.Batch(ids, lookup)
 end
 function UI.Combat(active)
     combat = active
-    if active then stopToast() else advance() end
+    if active then stopToast() return end
+    advance()
+    if not whose then return end                            -- still logging in
+    UI.Welcome()
 end
 -- Swap the colors and repaint everything already on screen.
 local function skin()
@@ -1259,6 +1269,10 @@ function UI.Update(newLists,ticker,sums,player,people2)
         end
     end
 end
+-- What the walkthrough in Tour.lua draws with.
+UI.Kit = {C=C, media=MEDIA, box=box, label=label, fill=fill, shade=shade, glow=glow, gradient=gradient, badge=badge, setBadge=setBadge,
+    paintWith=paintWith, tint=tint, money=money, gain=gain, arrow=arrow, rgb=rgb, Settings=function() return db end}
+function UI.Open() open() end
 function UI.Init(settings)
     db = settings
     UI.status = "Loading prices..."

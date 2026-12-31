@@ -420,6 +420,7 @@ local function slash(msg)
         UI.Settings()
         say(cmd .. (db[cmd] and " on" or " off"))
     elseif cmd == "settings" or cmd == "config" or cmd == "options" then UI.Options()
+    elseif cmd == "tour" then UI.Tour()
     elseif cmd == "reset" then UI.Reset()
     elseif cmd == "realm" then
         if not ({pvp=1, pve=1, rp=1, rppvp=1})[arg:lower()] then return say("/stonks realm pvp, pve, rp or rppvp") end
@@ -437,7 +438,7 @@ local function slash(msg)
         say(i.n .. (cmd == "add" and " added to your list." or " removed from your list. Built-in items stay visible."))
         recompute()
     else
-        say("/stonks or /bbx, then: settings | ticker | sound | alerts | reset | help")
+        say("/stonks or /bbx, then: tour | settings | ticker | sound | alerts | reset | help")
         say("/stonks add <item link or ID> or /stonks remove <item link or ID>")
     end
 end
@@ -475,6 +476,7 @@ events:SetScript("OnEvent", function(self, event, arg)
         C_Timer.After(6, function()
             ready = true
             recompute()
+            UI.Welcome()
             C_Timer.NewTicker(300, age)
         end)
     elseif event == "BAG_UPDATE_DELAYED" or event == "PLAYER_MONEY" or event == "PLAYER_EQUIPMENT_CHANGED"
