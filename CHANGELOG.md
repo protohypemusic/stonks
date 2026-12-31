@@ -1,5 +1,8 @@
 # Changes
 
+## 0.4.1, December 31, 2026
+- Fixed: Stonks did not recognise the realm type and showed no prices.
+
 ## 0.4.0, December 31, 2026
 First version anyone can use.
 - Works for every faction, realm type and region. Reads your own characters in game.

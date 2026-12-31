@@ -13,7 +13,17 @@ function P.Name()
     return player
 end
 
--- Which auction house this character uses, as "A-horde". The realm in WoW Forever is named after its rules: PvP, PvE, Roleplay.
+-- Which auction house this character uses, as "A-horde". Players in WoW Forever are grouped by the rules they picked, so ask the
+-- game for those; the realm's name is only a fallback. TSM files its records under the same labels.
+function P.Realm()
+    local rules, active = Enum and Enum.GameRule, C_GameRules and C_GameRules.IsGameRuleActive
+    if rules and active and rules.PvPRuleset and rules.RPRuleset then
+        if rules.HardcoreRuleset and active(rules.HardcoreRuleset) then return "Hardcore" end
+        local role, pvp = active(rules.RPRuleset), active(rules.PvPRuleset)
+        return role and pvp and "Roleplay PvP" or role and "Roleplay" or pvp and "PvP" or "Normal"
+    end
+    return GetRealmName()
+end
 local letters = {pvp="A", pve="B", rp="D", rppvp="E"}
 P.Labels = {A="PvP", B="PvE", D="Roleplay", E="Roleplay PvP"}
 function P.Set(realm)
@@ -27,13 +37,13 @@ function P.House(settings)
     db = settings
     local side = UnitFactionGroup("player")
     if side ~= "Alliance" and side ~= "Horde" then return nil end
-    local set = P.Set(GetRealmName()) or letters[db.realm or ""]
+    local set = P.Set(P.Realm()) or letters[db.realm or ""]
     return set and set .. "-" .. side:lower() or nil, side, set
 end
 
 -- TSM's records for this realm and faction: {item: {name: count}} in bags, bank, mail and listed, gold, and purchases.
 local function readTSM(side)
-    local save, realm = TradeSkillMasterDB, GetRealmName()
+    local save, realm = TradeSkillMasterDB, P.Realm()
     local r = {bag={}, bank={}, mail={}, ah={}, gold={}, buys={}, last=0}
     if type(save) ~= "table" then return r end
     local kinds = {bagQuantity="bag", bankQuantity="bank", mailQuantity="mail", auctionQuantity="ah"}

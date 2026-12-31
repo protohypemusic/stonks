@@ -399,7 +399,7 @@ local function begin()
     end
     if house then shelve(house) end
     data = load(Stonks_Prices, house)
-    if not house then missing = side and "Which realm type is this? Type /stonks realm pvp, pve, rp or rppvp" or "Pick a faction first, then /reload"
+    if not house then missing = side and P.Realm() == "Hardcore" and "There are no prices for Hardcore realms yet" or side and "Which realm type is this? Type /stonks realm pvp, pve, rp or rppvp" or "Pick a faction first, then /reload"
     elseif not data then
         missing = type(Stonks_Prices) == "table" and "Prices for " .. P.Labels[set] .. " " .. side .. " are not here yet. Type /reload, wait 10 minutes, then /reload again"
             or "No prices yet. Run the Stonks updater, then type /reload"
