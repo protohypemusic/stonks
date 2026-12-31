@@ -1,5 +1,21 @@
 # Changes
 
+## 0.8.0, December 31, 2026
+- Live deals. Open the auction house in a big city and Stonks checks what sells well, usually 100 to 200 items, again and again while it is open. When something is listed at least 25% under its usual price, it tells you how many to buy, what to pay at most, what to relist them for and what that makes.
+- It looks at the real listings: how many there are at each price, and what is left after you buy.
+- Live deals have their own Auction tab, with a Scan now button and a bar that shows how far the scan is and how long it still takes. A pop-up tells you when it is done.
+- A scan bar shows on screen while the auction house is open. Click it for the Auction tab, or drag it where you like.
+- Alerts stay longer and wait while the mouse is on them. Each has two buttons: Open Stonks takes you to what it is about, Dismiss closes it.
+- Missed one? The bell at the top keeps the last 50 alerts. Click one to go to what it is about.
+- Tidier spacing on every screen.
+- The character choice moved to the top of the window.
+- Click a deal to find it in the auction house. Stonks never buys anything for you.
+- Turn it off in Settings, Alerts.
+- The top of the window now shows one number: what your stuff is worth at today's prices. What you paid and made is still shown for each item.
+- Fixed: soulbound things of your other characters showed up as something to sell when you use TradeSkillMaster.
+- Fixed: the bags you are using were counted as something to sell.
+- Fixed: when only a few of something are listed at a silly price, your portfolio no longer counts that as its value.
+
 ## 0.7.3, December 31, 2026
 - Clearer words on the Cards tab: "Behind its suit" is now "Hasn't risen yet". The other cards of its suit went up, this one didn't.
 

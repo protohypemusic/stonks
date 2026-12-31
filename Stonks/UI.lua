@@ -3,7 +3,7 @@ local L, UI = ns.Logic, {}
 ns.UI = UI
 local MEDIA = "Interface\\AddOns\\" .. addon .. "\\Media\\"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local db, bar, clip, belt, window, age, summary, headings, empty, note, thumb, toast, quote, picker, menu, footer, options
+local db, bar, clip, belt, window, age, summary, headings, empty, note, thumb, toast, quote, picker, menu, footer, options, gauge, scanner, beacon, bell, clearer
 local tabs, rows, pool, bars, lists = {}, {}, {}, {}, {{},{},{},{}}
 local totals, people, profiles, traders = {}, {}, {}, {}
 local wide, me, buyer, tape = {}, nil, nil, {}
@@ -26,7 +26,7 @@ local SKINS = {
         head="7d540f", foot="33210a", strip="443010", pop="553c14", logo="996810", glow="ffd98c", rise="2c4a1f", fall="5e2a1a"}
 }
 local painted = {}                                          -- what to repaint when the skin changes
-local W, H, TOP, QH, ROW = 700, 0, 100, 116, 24
+local W, H, TOP, QH, ROW = 700, 0, 114, 116, 24
 local TABS = TOP + QH
 local BODY = TABS + 28 + 24
 
@@ -177,6 +177,7 @@ local function entry(parent,x,y,w,h)
     return f
 end
 local function setIcon(tex,id)
+    if not id then tex:SetTexture(nil) return end
     local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)
     local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     if not icon and instant then icon = select(5,instant(id)) end
@@ -282,7 +283,7 @@ local function buildQuote()
     quote.icon:SetTexCoord(0.07,0.93,0.07,0.93)
     quote.name = stretch(label(b,58,9,290,22,17,"SemiBold",nil,"white"),410)
     quote.reason = stretch(label(b,58,30,346,18,12,"Medium",nil,"dim"),354)
-    quote.sig = right(badge(b,0,0,56,18,12),b,296,12)
+    quote.sig = right(badge(b,0,0,56,18,12),b,296,10)
     quote.price = label(b,14,52,0,32,26,"SemiBold",nil,"white")
     quote.change = label(b,120,59,0,20,14,"SemiBold")
     quote.stats = stretch(label(b,14,88,400,18,12),300)
@@ -302,14 +303,16 @@ local function buildQuote()
     end
 end
 
-local titles = {"Portfolio","Buy","Market","Earn","Cards"}
-local spots = {1,2,4,5,3}                                    -- where each tab stands in the row
+local titles = {"Portfolio","Buy","Market","Earn","Cards","Auction"}
+local spots = {1,3,5,6,4,2}                                    -- where each tab stands in the row
 local columns = {
     {{"Signal",60},{"Item",200},{"Held by",98,true},{"Qty",42},{"Cheapest",90},{"Vs usual",80},{"Profit",98}},
     {{"Signal",60},{"Item",182},{"Risk",100,true},{"Cheapest",82},{"How many",68},{"Costs",84},{"Could make",92}},
     {{"Signal",60},{"Item",236},{"Cheapest",96},{"Vs usual",88},{"Usual",96},{"Past dips",92}},
     {{"Way",60},{"Item",206},{"Cheapest",84},{"Sells a day",84},{"How many",74},{"Costs",68},{"Could make",92}},
-    {{"Signal",60},{"Item",196},{"Cheapest",88},{"3 days",74},{"Listed",118},{"Doing",132}}
+    {{"Signal",60},{"Item",196},{"Cheapest",88},{"3 days",74},{"Listed",118},{"Doing",132}},
+    {{"Signal",60},{"Item",196},{"Pay up to",84},{"How many",68},{"Costs",84},{"Relist at",84},{"Could make",92}},
+    {{"Signal",60},{"Item",196},{"What happened",336,true},{"When",76}}
 }
 local function width(j,col) return col[2] + (j == 2 and W-700 or 0) end      -- a wider window gives the room to the names
 -- What each heading sorts by. Text starts A to Z, numbers start biggest first.
@@ -327,6 +330,8 @@ local sorts = {
     Risk=function(r) return r.sig == "BUY" and select(3,L.Risk(r.i)) or nil end,
     ["How many"]=function(r) return r.n end,
     Costs=function(r) return r.cost end,
+    ["Pay up to"]=function(r) return r.top end,
+    ["Relist at"]=function(r) return r.relist end,
     ["Could make"]=function(r) return r.could end,
     ["Sells a day"]=function(r) return r.i.f end,
     Usual=function(r) return r.i.t end,
@@ -337,13 +342,32 @@ local sorts = {
 }
 local function textual(name) return name == "Signal" or name == "Way" or name == "Risk" or name == "Item" or name == "Held by" or name == "Doing" end
 local shown, buyNote = {}
+local function trading() return selected == 2 or selected == 4 end          -- these two tabs are about one character's gold
+-- What is cheap at the auction house right now, for the character being played.
+local function dealing()
+    local list = {}
+    for id,d in pairs((ns.Deals())) do
+        local top = math.ceil(d.top/100)*100
+        list[#list+1] = {id=id,i=d.i,owned=0,up=0,value=0,holders={},listed={},places={},held="",sig="BUY",ts=d.t,live=true,
+            n=d.n,cost=d.cost,could=d.could,top=top,relist=d.relist,
+            reason="Pay up to " .. L.Money(top) .. " each. Relist at " .. L.Money(d.relist) .. (d.i.fl and ". Many listed, be quick" or ""),
+            stats={{"Buy",d.n .. " for " .. money(d.cost)},{"Could make",gain(d.could)}}}
+    end
+    table.sort(list,function(a,b)
+        if a.could ~= b.could then return a.could > b.could end
+        return a.id < b.id
+    end)
+    return list
+end
 -- The buys that suit one character's gold, most profitable first. Watched items that are not a buy yet follow.
 local function fitted()
     local p = profiles[buyer]
     local gold = db.fit and p and p.g or nil
     local least = L.Floor(gold,db.least)
     local buys, rest = {}, {}
-    for _,r in ipairs(lists[2]) do
+    local deals, who = ns.Deals()
+    if buyer ~= who then deals = {} end
+    for _,r in ipairs(lists[2]) do if not deals[r.id] then
         local i = r.i
         local n = L.Fit(i,gold,db.share)
         local buy = r.sig == "BUY" or r.deal
@@ -359,7 +383,7 @@ local function fitted()
                 buys[#buys+1] = copy
             elseif r.sig ~= "BUY" then rest[#rest+1] = copy end
         end
-    end
+    end end
     table.sort(buys,L.Better)                               -- safest first, then the most gold
     for j = #buys, 41, -1 do buys[j] = nil end
     if #buys == 0 then buyNote = "Nothing worth buying" .. (gold and " with " .. money(gold) or "") .. " right now. These show the price to wait for."
@@ -380,7 +404,7 @@ local function earning()
     return list
 end
 local function arrange()
-    if selected == 2 then lists.fit = fitted() elseif selected == 4 then lists[4] = earning() end
+    if selected == 2 then lists.fit = fitted() elseif selected == 6 then lists[6] = dealing() elseif selected == 7 then lists[7] = ns.News() elseif selected == 4 then lists[4] = earning() end
     local list, by = selected == 2 and lists.fit or lists[selected], db.sort[selected]
     local wanted = selected == 3 and strtrim(search:GetText() or "") or ""
     if #wanted > 1 then list = ns.Find(wanted) end
@@ -394,7 +418,7 @@ local function arrange()
                 copy.up = r.listed[db.who] or 0
                 copy.places = {[db.who]=r.places and r.places[db.who]}
                 if copy.up == n and n > 0 then copy.sig, copy.reason = "LISTED", "Up on the auction house" end
-                copy.owned, copy.value, copy.profit = n, r.i.p*n, r.profit and L.Profit(r.i,n)
+                copy.owned, copy.value, copy.profit = n, L.Fair(r.i)*n, r.profit and L.Profit(r.i,n)
                 mine[#mine+1] = copy
             end
         end
@@ -424,7 +448,8 @@ end
 local blanks = {"Nothing here worth listing.",
     "Nothing worth buying right now. Settings, Buying, sets the smallest profit to show.", "No item with that name in the prices.",
     "Nothing found yet. Open your profession windows once, so Stonks learns your recipes.",
-    "No card prices yet."}
+    "No card prices yet.","Things listed far under their usual price show up here.",
+    "No alerts yet. When Stonks tells you something, you can read it back here."}
 local notes = {[2]="First check the next cheapest listing is at least 15% higher. Use a big city's auction house.",
     [3]="Under usual is cheap, over usual is pricey. Past dips: how often it bounced back within a week.",
     [5]="",
@@ -437,10 +462,15 @@ local function cells(f, header)
         f.sig = badge(f,0,4,54,16,10)
     end
 end
+local function ago(t)
+    local s = math.max(0,now()-(t or 0))
+    return s < 90 and "just now" or s < 5400 and math.floor(s/60+0.5) .. " min" or s < 129600 and math.floor(s/3600+0.5) .. " h" or math.floor(s/86400+0.5) .. " days"
+end
 local function paint(f,r)
     local x, values = 0, nil
     if r then
         bind(f,r)
+        f.icon:Show()
         setBadge(f.sig,r.sig)
         f.mark:SetShown(r.id == picked)
         local i = r.i
@@ -452,6 +482,12 @@ local function paint(f,r)
             values[3],values[4],values[5],values[6],values[7] = r.sig == "BUY" and danger(i) or i.b and tint(C.dim,"under " .. money(i.b)) or "",money(i.p),r.n or "-",money(r.cost),gain(r.could)
         elseif selected == 4 then
             values[4],values[5],values[6],values[7] = i.f or "-",r.n,r.cost > 0 and money(r.cost) or tint(C.green,"Free"),gain(r.could)
+        elseif selected == 7 then
+            f.icon:SetShown(r.id ~= nil)
+            f.mark:Hide()
+            values[3],values[4] = tint(r.news.seen and C.dim or C.text,r.reason),tint(C.dim,ago(r.ts))
+        elseif selected == 6 then
+            values[3],values[4],values[5],values[6],values[7] = money(r.top),r.n,money(r.cost),money(r.relist),gain(r.could)
         elseif selected == 5 then
             local n = i.mv and math.floor(math.abs(i.mv)*100+0.5)
             values[4] = not n and tint(C.dim,"-") or n < 8 and tint(C.dim,"steady") or tint(i.mv > 0 and C.green or C.red,(i.mv > 0 and "+" or "-") .. n .. "%")
@@ -467,7 +503,7 @@ local function paint(f,r)
         local s = f.cells[j]
         local pad = j == 2 and 26 or 0
         s:ClearAllPoints()
-        s:SetPoint("TOPLEFT",x+pad+(j == 1 and 2 or 0),0)
+        s:SetPoint("TOPLEFT",x+pad,0)
         s:SetWidth(width(j,col)-pad-4)
         s:SetJustifyH(j > 2 and not col[3] and "RIGHT" or "LEFT")
         s:SetText(values and values[j] or tint(C.dim,col[1]))
@@ -478,15 +514,21 @@ end
 local function totalUp()
     local sum = totals[db.who] or totals[""]
     if not sum then return end
-    summary[1]:SetText(money(sum.value))
-    summary[2]:SetText(money(sum.paid))
-    summary[3]:SetText(gain(sum.profit))
-    if selected == 1 then picker.text:SetText(totals[db.who] and db.who ~= "" and L.First(db.who) or "All characters")
+    summary:SetText(money(sum.value))
+    if not trading() then picker.text:SetText(totals[db.who] and db.who ~= "" and L.First(db.who) or "All characters")
     elseif buyer and profiles[buyer] then picker.text:SetText(L.First(buyer) .. ", " .. money(profiles[buyer].g)) end
 end
 local function render()
     local list = shown
-    local count = notes[selected] and db.n-1 or db.n
+    local first = selected == 6 and 1 or 0                  -- the scan bar stands above the headings, so the rows start one lower
+    local count = (notes[selected] or first == 1) and db.n-1 or db.n
+    headings:ClearAllPoints()
+    headings:SetPoint("TOPLEFT",14,-(BODY-24+first*24))
+    if gauge then gauge:SetShown(first == 1) end
+    scanner:SetShown(first == 1)
+    clearer:SetShown(selected == 7 and #list > 0)
+    UI.Bell()
+    UI.Progress()
     local limit = math.max(0,#list-count)
     offset = math.max(0,math.min(limit,offset))
     for j,b in ipairs(tabs) do
@@ -495,14 +537,15 @@ local function render()
     end
     note:SetShown(notes[selected] ~= nil)
     note:SetText(selected == 3 and not ns.Scored() and "To see past dips, run Install Stonks from the newest download once." or selected == 5 and ns.Cards() or selected == 2 and buyNote or notes[selected] or "")
-    picker:SetShown(selected == 1 and #people > 0 or (selected == 2 or selected == 4) and #traders > 0)
+    picker:SetShown(#(trading() and traders or people) > 0)
+    picker.name:SetShown(picker:IsShown())
     search:SetShown(selected == 3)
     totalUp()
     paint(headings)
     local by, x = db.sort[selected], 0
     for j,b in ipairs(headings.sorts) do
         local col = columns[selected][j]
-        b:SetShown(col ~= nil)
+        b:SetShown(col ~= nil and selected ~= 7)
         if col then
             local on = type(by) == "table" and by.key == col[1]
             b.key = col[1]
@@ -524,38 +567,82 @@ local function render()
     empty:SetShown(#list == 0)
     empty:SetText(UI.status or blanks[selected])
     for j,f in ipairs(rows) do
-        local r = list[j+offset]
-        if j <= count and r then paint(f,r) else f:Hide() end
+        local r = list[j+offset-first]
+        if j > first and j <= count+first and r then paint(f,r) else f:Hide() end
     end
     thumb:SetShown(limit > 0)
     if limit > 0 then
         local h = math.max(12,ROW*count*count/#list)
         thumb:SetHeight(h)
         thumb:ClearAllPoints()
-        thumb:SetPoint("TOPRIGHT",window,"TOPRIGHT",-4,-BODY-(ROW*count-h)*offset/limit)
+        thumb:SetPoint("TOPRIGHT",window,"TOPRIGHT",-5,-BODY-first*ROW-(ROW*count-h)*offset/limit)
     end
 end
 -- Keep showing the picked item through price updates; otherwise the top row.
 local function requote(fresh)
     local keep
-    if not fresh and picked then
-        for _,list in ipairs({shown,lists[1],lists[2],lists[3],lists[5]}) do
+    if not fresh and picked and not (UI.loose and selected == 6 and shown[1]) then     -- the first deal replaces an item nobody chose
+        for _,list in ipairs({selected ~= 7 and shown or {},lists[1],lists[2],lists[3],lists[5]}) do
             for _,r in ipairs(list) do
                 if r.id == picked then keep = keep or r end
             end
         end
     end
-    showQuote(keep or shown[1] or db.who == "" and lists[1][1] or lists[3][1])
+    UI.loose = selected == 6 and not shown[1]
+    showQuote(keep or selected ~= 7 and shown[1] or db.who == "" and lists[1][1] or lists[3][1])
 end
 local function open(tab,id)
     if tab ~= selected then menu:Hide() end
     selected, offset = tab or selected, 0
-    if id then picked = id end
+    if id then picked, UI.loose = id, false end
     arrange()
     requote(not id)
     render()
     window:Show()
     window:Raise()
+    UI.Bell()
+end
+-- Every alert is kept, so one that was missed can be read later: {sig, id, title, reason, tab, t, h}, the newest first.
+local function remember(a)
+    local first = a.reason:match("^[^\n]*")
+    for j = #db.news,1,-1 do
+        local n = db.news[j]
+        if type(n) ~= "table" or type(n.title) ~= "string" or type(n.reason) ~= "string" or n.h == a.h and n.sig == a.sig and n.id == a.id and (not a.id or n.title == a.title) then table.remove(db.news,j) end
+    end
+    local n = {sig=a.sig,id=a.id,title=a.title,reason=first,tab=a.tab,live=a.live,t=a.t,h=a.h}
+    table.insert(db.news,1,n)
+    for j = #db.news,51,-1 do db.news[j] = nil end
+    a.note = n
+    UI.Bell()
+end
+function ns.News()
+    local list = {}
+    for _,n in ipairs(db.news) do
+        if type(n) == "table" and n.h == db.house and n.title and n.reason then
+            list[#list+1] = {id=n.id,i={n=n.title,p=0},sig=n.sig or "SCAN",reason=n.reason,ts=n.t,news=n,holders={}}
+        end
+    end
+    return list
+end
+-- The number on the bell: alerts you have not looked at.
+function UI.Bell()
+    if not bell then return end
+    local n = 0
+    for _,a in ipairs(db.news) do
+        if type(a) == "table" and a.h == db.house and not a.seen and not a.old then
+            if selected == 7 and window:IsShown() then a.old = true else n = n + 1 end      -- the list is open: nothing is missed
+        end
+    end
+    bell.count:SetShown(n > 0)
+    bell.count.text:SetText(n > 9 and "9+" or n)
+    bell.on:SetAlpha(selected == 7 and window:IsShown() and 1 or 0)
+end
+-- Goes to what an alert is about, on its own tab. A live deal is also looked up in the auction house.
+local function follow(a)
+    local n = a.note or a
+    if n.title and n.h then n.seen = true end
+    if a.live then ns.ShowListings(a.id) end
+    open(a.tab,a.id)
 end
 function UI.Toggle()
     if window:IsShown() then window:Hide() else open() end
@@ -572,7 +659,7 @@ local function choose(who)
 end
 local function openMenu()
     if menu:IsShown() then menu:Hide() return end
-    local choices = selected == 1 and people or traders
+    local choices = trading() and traders or people
     for j=1,math.max(#choices,#menu.rows) do
         local b = menu.rows[j]
         if not b then
@@ -588,17 +675,19 @@ local function openMenu()
         if who then
             b.who = who
             b.name:SetText(who == "" and "All characters" or L.First(who))
-            b.name:SetTextColor(rgb((selected ~= 1 and who == buyer or selected == 1 and (who == db.who or who == "" and not totals[db.who])) and C.green or C.white))
-            b.value:SetText(money(selected == 1 and totals[who].value or profiles[who] and profiles[who].g))
+            b.name:SetTextColor(rgb((trading() and who == buyer or not trading() and (who == db.who or who == "" and not totals[db.who])) and C.green or C.white))
+            b.value:SetText(money(not trading() and totals[who].value or profiles[who] and profiles[who].g))
         end
     end
     menu:SetHeight(#choices*26)
     menu:Show()
 end
-local function buildPicker(strip)
-    picker = right(box(strip,0,0,172,22,"Button"),strip,12,3)
+local function buildPicker(strip,head)
+    picker = box(head,152,82,180,22,"Button")
+    picker.name = label(head,152,68,150,14,11,"Medium",nil,"dim")
+    picker.name:SetText("Character")
     fill(picker,"navy")
-    picker.text = label(picker,10,0,144,22,13,"SemiBold",nil,"white")
+    picker.text = label(picker,10,0,152,22,13,"SemiBold",nil,"white")
     local drop = picker:CreateTexture(nil,"OVERLAY")
     drop:SetTexture("Interface\\Buttons\\UI-SortArrow")
     drop:SetTexCoord(0,0.5625,0,1)
@@ -606,14 +695,14 @@ local function buildPicker(strip)
     drop:SetPoint("RIGHT",-10,0)
     glow(picker,0.2)
     picker:SetScript("OnClick",openMenu)
-    search = right(box(strip,0,0,220,22,"EditBox"),strip,12,3)
+    search = right(box(strip,0,0,180,22,"EditBox"),strip,14,3)
     fill(search,"navy")
     if not search:SetFont(MEDIA .. "FiraSans-Medium.ttf",13,"") then search:SetFont(STANDARD_TEXT_FONT,13,"") end
     search:SetAutoFocus(false)
     search:SetMaxLetters(40)
     search:SetTextInsets(10,10,0,0)
     paintWith(function() search:SetTextColor(rgb(C.white)) end)
-    local hint = label(search,10,0,200,22,13,"Medium",nil,"dim")
+    local hint = label(search,10,0,160,22,13,"Medium",nil,"dim")
     hint:SetText("Search every item")
     search:SetScript("OnTextChanged",function(self)
         hint:SetShown(self:GetText() == "")
@@ -630,7 +719,39 @@ local function buildPicker(strip)
     search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
     search:SetScript("OnHide",function(self) self:ClearFocus() end)
     search:Hide()
-    menu = right(box(window,0,0,220,26),window,12,TABS+27)
+    scanner = right(box(strip,0,0,120,22,"Button"),strip,14,3)
+    scanner.bg = fill(scanner,"accent")
+    scanner.text = label(scanner,0,0,120,22,13,"SemiBold","CENTER","white")
+    scanner.text:SetText("Scan now")
+    glow(scanner,0.2)
+    scanner:SetScript("OnClick",function()
+        if select(4,ns.Scan()) then ns.ScanNow() UI.Progress() end
+    end)
+    scanner:Hide()
+    clearer = right(box(strip,0,0,120,22,"Button"),strip,14,3)
+    fill(clearer,"rest")
+    label(clearer,0,0,120,22,13,"SemiBold","CENTER","white"):SetText("Clear all")
+    glow(clearer,0.2)
+    clearer:SetScript("OnClick",function()
+        for j = #db.news,1,-1 do if db.news[j].h == db.house then table.remove(db.news,j) end end
+        open(7)
+    end)
+    clearer:Hide()
+    gauge = stretch(box(window,14,TABS+32,W-28,20),28)      -- how far the scan is
+    fill(gauge,"row")
+    gauge.bar = gauge:CreateTexture(nil,"BORDER")
+    gauge.bar:SetTexture(WHITE)
+    gauge.bar:SetPoint("TOPLEFT")
+    gauge.bar:SetHeight(20)
+    paintWith(function() gauge.bar:SetVertexColor(rgb(C.accent)) end)
+    gauge.text = label(gauge,10,0,440,20,12,"SemiBold",nil,"white")
+    gauge.left = label(gauge,0,0,190,20,12,"Medium","RIGHT")
+    gauge.left:ClearAllPoints()
+    gauge.left:SetPoint("TOPRIGHT",gauge,"TOPRIGHT",-10,0)
+    gauge:Hide()
+    menu = box(window,0,0,220,26)
+    menu:ClearAllPoints()
+    menu:SetPoint("TOPLEFT",picker,"BOTTOMLEFT",0,-1)
     menu:SetFrameLevel(window:GetFrameLevel()+20)
     menu:EnableMouse(true)
     fill(menu,"pop")
@@ -649,21 +770,18 @@ local function buildWindow()
     local art = head:CreateTexture(nil,"ARTWORK")
     art:SetTexture(MEDIA .. "header")
     art:SetSize(TOP*2,TOP)
-    art:SetPoint("TOPRIGHT",-82,0)
-    label(head,14,9,300,32,28,"SemiBold",nil,"white"):SetText("STONKS")
-    age = label(head,14,41,470,18,12)
-    summary = {}
-    for j,name in ipairs({"Value","Paid","Profit after 5% cut"}) do
-        label(head,14+(j-1)*116,62,140,14,11,"Medium",nil,"dim"):SetText(name)
-        summary[j] = label(head,14+(j-1)*116,75,140,20,16,"SemiBold",nil,"white")
-    end
-    local close = right(box(head,0,0,22,22,"Button"),head,6,6)
+    art:SetPoint("TOPRIGHT",-122,0)
+    label(head,14,11,300,32,28,"SemiBold",nil,"white"):SetText("STONKS")
+    age = label(head,14,43,470,18,12)
+    label(head,14,68,140,14,11,"Medium",nil,"dim"):SetText("Your stuff is worth")
+    summary = label(head,14,82,140,22,16,"SemiBold",nil,"white")
+    local close = right(box(head,0,0,22,22,"Button"),head,14,12)
     fill(close,"ink",0.8)
     label(close,0,0,22,22,13,"SemiBold","CENTER","white"):SetText("X")
     glow(close,0.2)
     close:SetScript("OnClick",function() window:Hide() end)
     window:SetScript("OnHide",function() menu:Hide() end)
-    local wheel = right(box(head,0,0,22,22,"Button"),head,32,6)
+    local wheel = right(box(head,0,0,22,22,"Button"),head,40,12)
     fill(wheel,"ink",0.8)
     glow(wheel,0.2)
     local function tooth(w,h,angle,name)                    -- a gear drawn from squares, so no new picture file is needed
@@ -681,7 +799,23 @@ local function buildWindow()
     tooth(4,4,math.pi/4,"ink")
     wheel:SetScript("OnClick",function() UI.Options() end)
 
-    local help = right(box(head,0,0,22,22,"Button"),head,58,6)
+    bell = right(box(head,0,0,22,22,"Button"),head,92,12)
+    bell.on = fill(bell,"accent",1,"BORDER")
+    fill(bell,"ink",0.8)
+    glow(bell,0.2)
+    for _,s in ipairs({{4,2,4},{8,7,6},{10,3,12},{14,2,14},{4,2,17}}) do      -- a bell from squares: width, height, how far down
+        local t = bell:CreateTexture(nil,"ARTWORK")
+        t:SetTexture(WHITE)
+        t:SetSize(s[1],s[2])
+        t:SetPoint("TOP",0,-s[3]+1)
+        paintWith(function() t:SetVertexColor(rgb(C.white)) end)
+    end
+    bell.count = box(bell,12,-5,16,13)
+    fill(bell.count,"red")
+    bell.count.text = label(bell.count,0,0,16,13,10,"SemiBold","CENTER","ink")
+    bell:SetScript("OnClick",function() open(selected == 7 and 1 or 7) end)
+
+    local help = right(box(head,0,0,22,22,"Button"),head,66,12)
     fill(help,"ink",0.8)
     label(help,0,0,22,22,13,"SemiBold","CENTER","white"):SetText("?")
     glow(help,0.2)
@@ -693,15 +827,15 @@ local function buildWindow()
     local strip = stretch(box(window,0,TABS,W,28),0)
     back(fill(strip,"strip"))
     for j,title in ipairs(titles) do
-        local b = box(strip,(spots[j]-1)*92,0,92,28,"Button")
+        local b = box(strip,(spots[j]-1)*84,0,84,28,"Button")
         tabs[j] = b
         b.active = fill(b,"accent")
-        b.text = label(b,0,0,92,28,14,"SemiBold","CENTER")
+        b.text = label(b,0,0,84,28,14,"SemiBold","CENTER")
         b.text:SetText(title)
         b:SetScript("OnClick",function() open(j) end)
     end
-    buildPicker(strip)
-    headings = stretch(box(window,12,TABS+28,672,24),28)
+    buildPicker(strip,head)
+    headings = stretch(box(window,14,TABS+28,672,24),28)
     cells(headings,true)
     headings.sorts = {}
     for j=1,7 do
@@ -720,7 +854,7 @@ local function buildWindow()
             render()
         end)
     end
-    empty = stretch(label(window,12,BODY+40,W-24,40,14,"Medium","CENTER","dim"),24)
+    empty = stretch(label(window,14,BODY+48,W-28,40,14,"Medium","CENTER","dim"),28)
     realms = box(window,0,0,412,34)                         -- only shown when the game doesn't say which rules this realm has
     realms:ClearAllPoints()
     realms:SetPoint("TOP",window,"TOP",0,-(BODY+92))
@@ -811,7 +945,7 @@ function UI.Layout()
     window:SetSize(W,H)
     for _,s in ipairs(wide) do s[1]:SetWidth(W-s[2]) end
     for j=#rows+1,db.n do
-        local f = stretch(entry(window,12,BODY+(j-1)*ROW,W-28,ROW),28)
+        local f = stretch(entry(window,14,BODY+(j-1)*ROW,W-28,ROW),28)
         if j%2 == 1 then
             local stripe = fill(f,"row")
             stripe:SetAlpha(db.alpha/100)
@@ -820,6 +954,8 @@ function UI.Layout()
         f.mark = fill(f,"accent",0.5,"BORDER")
         cells(f)
         f:SetScript("OnClick",function()
+            if f.row and f.row.news then follow(f.row.news) return end
+            if f.row and f.row.live then ns.ShowListings(f.row.id) end
             showQuote(f.row)
             render()
         end)
@@ -927,14 +1063,20 @@ local function populate(all)
     clip.status:SetText(UI.status or #tape > 0 and "Nothing to show right now. Right-click for settings." or "No watched items. Use /stonks add <item ID>.")
 end
 
+-- Alerts hang under the ticker, and while the auction house is open the scan bar stands between them.
 local function anchorToast()
-    toast:ClearAllPoints()
-    if db.pos.toast then place(toast,"toast")
-    elseif db.ticker then
-        local _, y = bar:GetCenter()
-        local low = y and y*bar:GetScale() < UIParent:GetHeight()/2      -- ticker in the lower half: alerts go above it
-        if low then toast:SetPoint("BOTTOM",bar,"TOP",0,6) else toast:SetPoint("TOP",bar,"BOTTOM",0,-6) end
-    else toast:SetPoint("TOP",UIParent,"TOP",0,-42) end
+    local _, y = bar:GetCenter()
+    local low = db.ticker and y and y*bar:GetScale() < UIParent:GetHeight()/2      -- ticker in the lower half: go above it
+    local function hang(f,key,over)
+        f:ClearAllPoints()
+        if db.pos[key] then place(f,key)
+        elseif over then
+            if low then f:SetPoint("BOTTOM",over,"TOP",0,6) else f:SetPoint("TOP",over,"BOTTOM",0,-6) end
+        else f:SetPoint("TOP",UIParent,"TOP",0,-42) end
+    end
+    local line = db.ticker and bar or nil
+    hang(beacon,"beacon",line)
+    hang(toast,"toast",beacon:IsShown() and not db.pos.beacon and beacon or line)
 end
 UI.Anchor = anchorToast
 local advance
@@ -957,35 +1099,104 @@ advance = function()
     t.sound, t.shown = false, true
     toast.sig:SetShown(t.sig ~= nil)
     if t.sig then setBadge(toast.sig,t.sig) end
-    toast.title:SetPoint("TOPLEFT",t.sig and 144 or 84,-8)
+    toast.title:SetPoint("TOPLEFT",t.sig and 176 or 116,-10)
     toast.title:SetText(t.title)
     toast.reason:SetText(t.reason)
     toast:Show()
     toast.anim:Play()
-    timer = C_Timer.NewTimer(db.stay,dismiss)
+    local function leave()                                  -- not while the mouse is on it
+        if toast:IsMouseOver() then timer = C_Timer.NewTimer(1,leave) else dismiss() end
+    end
+    timer = C_Timer.NewTimer(db.stay,leave)
+end
+local function meter(g,w,text,share,left)
+    g.text:SetText(text)
+    g.left:SetText(left)
+    g.bar:SetShown((share or 0) > 0)
+    if share and share > 0 then g.bar:SetWidth(math.max(1,w*share)) end
+    g.bar:SetAlpha(share == 1 and 0.45 or 1)
+end
+local function scanButton(b,ready)
+    b.bg:SetVertexColor(rgb(ready and C.accent or C.rest))
+    b.text:SetTextColor(rgb(ready and C.white or C.dim))
+end
+-- The scan bar on screen while the auction house is open, so nobody has to open Stonks to see that it is looking.
+local function buildBeacon()
+    beacon = box(UIParent,0,0,640,32)
+    beacon:Hide()
+    beacon:SetClampedToScreen(true)
+    beacon:SetFrameStrata("FULLSCREEN")
+    beacon:SetMovable(true)
+    shade(beacon,"pop","panel")
+    local guy = beacon:CreateTexture(nil,"ARTWORK")
+    guy:SetTexture(MEDIA .. "guy")
+    guy:SetSize(32,32)
+    guy:SetPoint("LEFT")
+    local g = box(beacon,38,5,498,22,"Button")
+    beacon.gauge = g
+    fill(g,"row")
+    g.bar = g:CreateTexture(nil,"BORDER")
+    g.bar:SetTexture(WHITE)
+    g.bar:SetPoint("TOPLEFT")
+    g.bar:SetHeight(22)
+    paintWith(function() g.bar:SetVertexColor(rgb(C.accent)) end)
+    g.text = label(g,10,0,340,22,12,"SemiBold",nil,"white")
+    g.left = label(g,338,0,150,22,12,"Medium","RIGHT")
+    glow(g,0.12)
+    g:SetScript("OnClick",function() open(6) end)
+    drag(g,beacon,"beacon")
+    local b = box(beacon,542,5,92,22,"Button")
+    beacon.button = b
+    b.bg = fill(b,"accent")
+    b.text = label(b,0,0,92,22,13,"SemiBold","CENTER","white")
+    b.text:SetText("Scan now")
+    glow(b,0.2)
+    b:SetScript("OnClick",function()
+        if select(4,ns.Scan()) then ns.ScanNow() UI.Progress() end
+    end)
+end
+function UI.Beacon(on)
+    beacon:SetShown(on and true or false)
+    anchorToast()
+    UI.Progress()
 end
 local function buildToast()
-    toast = box(UIParent,0,0,460,72,"Button")
+    toast = box(UIParent,0,0,490,104,"Button")
     toast:Hide()
     toast:SetClampedToScreen(true)
-    toast:SetFrameStrata("HIGH")
+    toast:SetFrameStrata("FULLSCREEN")
     toast:SetMovable(true)
     drag(toast,toast,"toast")
     shade(toast,"pop","panel")
     local guy = toast:CreateTexture(nil,"ARTWORK")
     guy:SetTexture(MEDIA .. "guy")
-    guy:SetSize(72,72)
+    guy:SetSize(104,104)
     guy:SetPoint("LEFT")
-    toast.sig = badge(toast,84,10,52,18,12)
-    toast.title = label(toast,144,8,308,22,15,"SemiBold",nil,"white")
-    toast.reason = label(toast,84,32,366,34,12)
+    toast.sig = badge(toast,116,12,52,18,12)
+    toast.title = label(toast,176,10,302,22,15,"SemiBold",nil,"white")
+    toast.reason = label(toast,116,35,362,32,12)
     toast.reason:SetJustifyV("TOP")
     toast.reason:SetWordWrap(true)
     toast:RegisterForClicks("LeftButtonUp","RightButtonUp")
     toast:SetScript("OnClick",function(_,button)
-        if button == "LeftButton" and queue[1] and queue[1].tab then open(queue[1].tab,queue[1].id) end
+        if button == "LeftButton" and queue[1] and queue[1].tab then follow(queue[1])
+        elseif queue[1] and queue[1].note then queue[1].note.seen = true end
         dismiss()
+        UI.Bell()
     end)
+    for j,name in ipairs({"Open Stonks","Dismiss"}) do
+        local b = box(toast,116+(j-1)*118,74,110,22,"Button")
+        fill(b,j == 1 and "accent" or "rest")
+        glow(b,0.2)
+        b.text = label(b,0,0,110,22,13,"SemiBold","CENTER","white")
+        b.text:SetText(name)
+        b:SetScript("OnClick",function()
+            local a = queue[1]
+            if a and j == 1 then follow(a) elseif a and a.note then a.note.seen = true end
+            dismiss()
+            UI.Bell()
+        end)
+    end
     toast.anim = toast:CreateAnimationGroup()
     local fade = toast.anim:CreateAnimation("Alpha")
     fade:SetFromAlpha(0)
@@ -993,16 +1204,60 @@ local function buildToast()
     fade:SetDuration(0.2)
 end
 function UI.Batch(ids, lookup)
+    for j=#ids,5,-1 do                                      -- the rest are only counted on screen, but kept too
+        local r = lookup[ids[j]]
+        remember({sig=r.sig,id=r.id,title=r.i.n,reason=reason(r),tab=r.sig == "BUY" and 2 or 1,t=now(),h=db.house})
+    end
     for j=1,math.min(#ids,4) do
         local r = lookup[ids[j]]
         queue[#queue+1] = {sig=r.sig,id=r.id,title=r.i.n,reason=reason(r) .. (r.sig == "BUY" and (L.Risk(r.i) and ". Risk: " .. L.Risk(r.i) or "") .. ".\nFirst check the next cheapest is at least 15% higher." or ""),
             tab=r.sig == "BUY" and 2 or 1,sound=j == 1,t=now(),h=db.house,who=whose}
+        remember(queue[#queue])
     end
     if #ids > 4 then
-        queue[#queue+1] = {title="and " .. (#ids-4) .. " more",reason="Click to review alerts.",
+        queue[#queue+1] = {title="and " .. (#ids-4) .. " more",reason="They are all under the bell in Stonks.",
             tab=lookup[ids[5]].sig == "BUY" and 2 or 1,t=now(),h=db.house,who=whose}
     end
     advance()
+end
+-- The scan bar, again and again while the auction house is open.
+function UI.Progress()
+    local inside, outside = gauge and gauge:IsVisible(), beacon and beacon:IsShown()
+    if not inside and not outside then return end
+    local text, share, left, ready = ns.Scan()
+    if inside then
+        meter(gauge,W-28,text,share,left)
+        scanButton(scanner,ready)
+    end
+    if outside then
+        meter(beacon.gauge,498,text,share,left)
+        scanButton(beacon.button,ready)
+    end
+end
+-- The scan is done. Deals told themselves already, so this only counts them.
+function UI.Scanned(count, n)
+    if not db.alerts then return end
+    queue[#queue+1] = {title="Auction house scan done",reason="Checked " .. count .. " items. " .. (n == 0 and "No deals right now." or n == 1 and "Found 1 deal." or "Found " .. n .. " deals.") ..
+        "\nIt keeps checking while the auction house is open.",tab=6,t=now(),h=db.house,who=whose}
+    remember(queue[#queue])
+    advance()
+end
+-- A deal at the auction house: tell it before anything else that is waiting. Without one, only the list changes.
+function UI.Deals(d)
+    if d and db.alerts then
+        table.insert(queue,timer and math.min(2,#queue+1) or 1,{sig="BUY",id=d.id,title=d.n .. " " .. d.i.n,live=true,
+            reason="Up to " .. L.Money(math.ceil(d.top/100)*100) .. " each, " .. L.Money(d.cost) .. (d.n > 1 and " in all" or "") .. ". Relist at " .. L.Money(d.relist) .. ".\nMakes about " .. L.Money(d.could) .. "." .. (d.i.fl and " Many are listed, so relist soon." or ""),
+            tab=6,sound=true,t=now(),h=db.house,who=whose})
+        remember(queue[timer and math.min(2,#queue) or 1])
+        advance()
+    elseif not d and next((ns.Deals())) == nil then         -- closed, or all gone: don't tell them any more
+        for j = #queue,timer and 2 or 1,-1 do if queue[j].live then table.remove(queue,j) end end
+    end
+    if window and window:IsShown() and (selected == 2 or selected == 6) then
+        arrange()
+        requote()
+        render()
+    end
 end
 function UI.Combat(active)
     combat = active
@@ -1094,7 +1349,7 @@ local function buildOptions()
     local head = box(options,0,0,OW,40)
     shade(head,"head","foot")
     label(head,14,0,300,40,18,"SemiBold",nil,"white"):SetText("Settings")
-    local close = box(head,OW-31,9,22,22,"Button")
+    local close = box(head,OW-38,9,22,22,"Button")
     fill(close,"ink",0.8)
     glow(close,0.2)
     label(close,0,0,22,22,13,"SemiBold","CENTER","white"):SetText("X")
@@ -1222,10 +1477,11 @@ local function buildOptions()
     start(3)
     toggle("alerts","Pop-up alerts")
     toggle("sound","Play a sound")
+    toggle("scan","Scan the auction house","Looks for deals while it is open")
     toggle("onSELL","Tell me when to sell")
     toggle("onBUY","Tell me when to buy")
     toggle("onHOLD","Tell me when to hold")
-    stepper("stay","Stay on screen",nil,step({4,6,8,10,15,20}),function(v) return v .. " sec" end)
+    stepper("stay","Stay on screen",nil,step({6,8,12,20,30}),function(v) return v .. " sec" end)
     top = row("Try one","Drag the alert to where you want it")
     button(OW-168,top+6,152,"Show a test alert",function() UI.Test() end)
 
@@ -1289,7 +1545,7 @@ end
 function UI.Test()
     stopToast()
     if queue[1] and queue[1].test then table.remove(queue,1) end
-    table.insert(queue,1,{sig="SELL",title="Stonks test alert",reason="This is what an alert looks like. Drag it where you want it, or click to close.",sound=true,test=true})
+    table.insert(queue,1,{sig="SELL",title="Stonks test alert",reason="This is what an alert looks like. Drag it where you want it.",sound=true,test=true})
     advance()
 end
 function UI.Age(ts,t)
@@ -1304,7 +1560,7 @@ function UI.Resume(player,login)
     if player and (login or db.me ~= player) then db.who = player end   -- open on whoever just logged in; a /reload keeps what was picked
     db.me = player
     for _,t in ipairs(db.queue) do
-        if t.t and not t.shown and now()-t.t < 1800 and t.h == db.house and (t.sig ~= "BUY" or t.who == player) then queue[#queue+1] = t end
+        if t.t and not t.shown and not t.live and now()-t.t < 1800 and t.h == db.house and (t.sig ~= "BUY" or t.who == player) then queue[#queue+1] = t end
     end
     db.queue = queue
 end
@@ -1432,6 +1688,7 @@ function UI.Init(settings)
     skin()
     buildWindow()
     buildBar()
+    buildBeacon()
     buildToast()
     UI.Layout()
     age:SetText(UI.status)

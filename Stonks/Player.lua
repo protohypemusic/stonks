@@ -135,19 +135,20 @@ function P.Others(player)
         all[id][name] = a
         a[slot] = a[slot] + n
     end
-    local known = {}
+    -- Our own count comes first: TSM's also holds soulbound things, which can never be sold. TSM fills in who we have not seen yet.
+    local seen = {}
+    for name, own in pairs(db.own) do
+        if type(own) == "table" and own.h == db.house then
+            seen[name] = true
+            for slot = 1, 3 do for id, n in pairs(own[slot] or {}) do put(id, name, slot, n) end end
+            for id in pairs(db.listed[name] and db.listed[name].n or {}) do put(id, name, 4, P.Listed(name, id)) end
+        end
+    end
     for slot, kind in ipairs({"bag", "bank", "mail", "ah"}) do
         for id, names in pairs(tsm[kind]) do
             for name, n in pairs(names) do
-                known[name] = true
-                put(id, name, slot, n)
+                if not seen[name] or slot == 4 and not db.listed[name] then put(id, name, slot, n) end
             end
-        end
-    end
-    for name, own in pairs(db.own) do
-        if type(own) == "table" and own.h == db.house and not known[name] then
-            for slot = 1, 3 do for id, n in pairs(own[slot] or {}) do put(id, name, slot, n) end end
-            for id in pairs(db.listed[name] and db.listed[name].n or {}) do put(id, name, 4, P.Listed(name, id)) end
         end
     end
     return all

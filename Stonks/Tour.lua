@@ -164,7 +164,7 @@ end
 local steps = {
     {hello, "Welcome to Stonks", "It's a stock market for the auction house. Stonks watches the prices and tells you what to buy, sell and hold. You do the buying and selling yourself, so it never spends your gold."},
     {own, "See what you own", "The Portfolio adds up your items on all your characters, with what they're worth and your profit. Click an item for its price chart. A small \"bank\" by the name means it isn't in your bags."},
-    {buy, "Find something to buy", "A green BUY sells well under its usual price. Buy it, then list it again for more. Shop in a big city: Booty Bay and the other neutral auction houses have their own prices."},
+    {buy, "Find something to buy", "A green BUY sells well under its usual price: buy it, then list it for more. In a big city, the Auction tab looks for bargains while the auction house is open. Neutral ones like Booty Bay have their own prices."},
     {earn, "Short on gold? Start with Earn", "The Earn tab lists ways to make gold with your level and skills, and many of them are free to start. Click a line to see where to go. Want small tips too? Set the smallest profit to Any in Settings."},
     {setup, "Last step: open these three", "Do it once on each character, so Stonks knows what you have. A checklist under the window shows what is left. New prices and versions arrive by themselves: type /reload to load them."}
 }

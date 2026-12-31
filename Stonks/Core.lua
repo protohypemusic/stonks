@@ -3,13 +3,14 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 -- Every setting and its starting value. The Settings window and /stonks change them; "Reset" brings these back.
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
-    alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=8, least=50000, fit=true, share=30, risk="All"}
-ns.Version = "0.7.3"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+    alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
+ns.Version = "0.8.0"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
 local atBank, nobody, skills = false, {}, nil
 local live, pending, seen, dirty = {}, {}, {}, false
+local deals, scan = {}, nil                                 -- what is cheap at the auction house right now, while it is open
 local now = GetServerTime or time
 local function say(msg) print("|cff35d67fStonks|r " .. msg) end
 
@@ -102,6 +103,12 @@ local function gear()
         end
     end
     soulbound(0, 4, bound)
+    local slotOf = C_Container and C_Container.ContainerIDToInventoryID
+    for bag = 1, 4 do                                       -- the bags in use are counted by the game too, but they are not for sale
+        local ok, slot = pcall(slotOf or type, bag)
+        local id = ok and type(slot) == "number" and GetInventoryItemID and GetInventoryItemID("player", slot)
+        if id then bound[id] = (bound[id] or 0) + 1 end
+    end
     return worn, stuck, bound
 end
 
@@ -279,19 +286,14 @@ local function recompute()
     local gold = player and db.chars[player].g
     others = others or P.Others(player)
     local own = {h=db.house, t=t, {}, {}, {}}
-    local totals = {[""]={value=0,paid=0,profit=0}}
+    local totals = {[""]={value=0}}
     local function tally(who, i, n)
         local sum = totals[who]
         if not sum then
-            sum = {value=0,paid=0,profit=0}
+            sum = {value=0}
             totals[who] = sum
         end
-        sum.value = sum.value + i.p * n
-        local g = L.Profit(i, n)
-        if g then
-            sum.paid = sum.paid + n * i.c
-            sum.profit = sum.profit + g
-        end
+        sum.value = sum.value + L.Fair(i) * n
     end
     local function include(ids)
         for _, id in ipairs(ids) do
@@ -350,7 +352,7 @@ local function recompute()
             if owned == 0 and up > 0 then sig, reason = "LISTED", "Up on the auction house"
             elseif owned == 0 and on > 0 then
                 sig, reason = "EQUIPPED", stuck[id] and "Wearing it. Soulbound, can't be sold"
-                    or "Wearing it. Would sell for about " .. L.Money(i.p * 0.98 * 0.95)
+                    or "Wearing it. Would sell for about " .. L.Money(L.Fair(i) * 0.98 * 0.95)
             elseif on > 0 then reason = reason .. " (plus one worn)" end
             local deal = sig == "BUY" and reason or nil    -- kept when it is no buy for you, as it may be one for another of your characters
             if sig == "BUY" and L.TooBig(i, L.Fit(i, db.fit and gold or nil, db.share)) then
@@ -361,7 +363,7 @@ local function recompute()
             else deal = nil end
             if all > 0 or on > 0 or watched[id] or extra[id] or deal or sig == "BUY" then
                 local extra = db.mine[id]
-                local cost, gain = i.p * all, L.Profit(i, all)
+                local cost, gain = L.Fair(i) * all, L.Profit(i, all)
                 local hush, broke = quiet(i, sig, cost, seen and seen.t > data.ts or extra, gold)
                 current[id] = {sig=sig, p=i.p, quiet=hush, t=sig == "BUY" and t or nil}
                 if sig == "BUY" and old and old.sig == "BUY" and not old.quiet then current[id].quiet = false end   -- told once: gold going up and down is no reason to tell it again
@@ -370,7 +372,7 @@ local function recompute()
                     profit=gain, sig=sig, reason=reason, deal=deal, watched=watched[id] ~= nil, mine=db.mine[id] or nil, ts=seen and math.max(seen.t, data.ts) or data.ts}
                 if sig == "EQUIPPED" then
                     holders[player] = on
-                    row.owned, row.value, row.worn, row.held = on, i.p * on, true, L.First(player)
+                    row.owned, row.value, row.worn, row.held = on, L.Fair(i) * on, true, L.First(player)
                     if not stuck[id] and db.worn then
                         row.profit = L.Profit(i, on)
                         tally(player, i, on)
@@ -435,6 +437,9 @@ local function recompute()
         local old = db.last[id]
         if old and old.sig == row.sig and not wanted[id] and not old.quiet then row.p = old.p end
     end
+    for j = #ids, 1, -1 do                                  -- a live deal was told with exact numbers already
+        if current[ids[j]].sig == "BUY" and deals[ids[j]] then table.remove(ids, j) end
+    end
     if db.alerts then UI.Batch(ids, rows) end
     db.last = current
 end
@@ -454,7 +459,7 @@ local function inCity()
     local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     return map and cities[map]
 end
-local function browse(added, results)
+local function browse(added, results, ours)
     if not data then return end
     if not inCity() then
         if not neutral then
@@ -479,7 +484,7 @@ local function browse(added, results)
             seen[id], live[id], changed = p, {p=p,t=t}, true
         end
     end
-    if changed then debounce("auction", 0.5) end
+    if changed and not ours then debounce("auction", 0.5) end   -- our own check tells everything at once, when it is done
 end
 
 -- Your own listings, read when the game shows them (the Auctions tab, or TSM looking them up).
@@ -497,6 +502,276 @@ local function listings()
     debounce("listings", 0.5)
 end
 
+-- Live deals. While the auction house is open, Stonks asks the game for the cheapest price of what sells well, a hundred items in one search,
+-- and for each that looks cheap, how many are listed at each price. It only looks: buying is the player's own click.
+-- The game takes one search at a time and has one results list, so a search of the player's (or of another addon) always goes first: Stonks
+-- waits until it has been quiet for a while, never replaces a list the player asked for, and stays out while something is being bought or sold.
+local HUNT, EVERY, REST = 300, 60, 15
+local function buying()
+    local f = AuctionHouseFrame
+    if type(f) ~= "table" or not f.IsShown or not f:IsShown() then return false end
+    for _, name in ipairs({"CommoditiesBuyFrame", "ItemBuyFrame", "CommoditiesSellFrame", "ItemSellFrame"}) do
+        local part = f[name]
+        if type(part) == "table" and part.IsVisible and part:IsVisible() then return true end
+    end
+    return false
+end
+local function purse()
+    local gold = db.fit and GetMoney and GetMoney() or nil
+    return gold, L.Floor(gold, db.least)
+end
+-- What to look at: everything that sells and could make enough with this much gold, the biggest movers first.
+local function targets()
+    local gold, least = purse()
+    local list, near = {}, now() >= Season.lastBuy and now() < Season.buyAgain
+    for id, i in pairs(data.items) do
+        local card = Season.cards[id]
+        if not (card and (near or Season.decks[id])) then
+            local worth, usually = L.Hunted(i, card)
+            if worth and worth >= least and (not gold or usually * 0.75 <= gold * db.share / 100) then
+                list[#list + 1] = {id=id, by=i.f * i.v}
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.by ~= b.by then return a.by > b.by end
+        return a.id < b.id
+    end)
+    local ids = {}
+    for j = 1, math.min(#list, HUNT) do ids[j] = list[j].id end
+    return ids
+end
+local function key(id)
+    return scan.keys[id] or C_AuctionHouse.MakeItemKey(id)
+end
+local function sorts() return {{sortOrder=Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort=false}} end
+local function look(id)                                     -- wants the listings of this item, once
+    if scan and not scan.wanted[id] then
+        scan.wanted[id] = true
+        scan.depth[#scan.depth + 1] = id
+    end
+end
+-- The answer for one item: is it a deal, and is it news?
+local function judge(id, levels)
+    local gold, least = purse()
+    local i = L.Copy(quote(id))
+    if levels[1] then live[id] = {p=levels[1][1], t=now()} i.p = levels[1][1] end
+    local old, deal = deals[id], L.Deal(i, levels, gold, db.share, least)
+    if deal then
+        deal.id, deal.i, deal.t = id, i, now()
+        local told = scan.told[id]
+        if not told or deal.could >= told * 1.5 then deal.fresh, scan.told[id] = true, deal.could end
+    end
+    deals[id] = deal
+    if deal or old then UI.Deals(deal and deal.fresh and deal or nil) end
+end
+local function finish()                                     -- a round is done: now the new prices may change the lists
+    scan.checked, scan.rounds, scan.share, scan.running = now(), scan.rounds + 1, 1, false
+    if scan.tell then                                       -- the first round, or one the player asked for: say that it is done
+        scan.tell = false
+        local n = 0
+        for _ in pairs(deals) do n = n + 1 end
+        UI.Scanned(scan.count or 0, n)
+    end
+    debounce("auction", 0.5)
+    UI.Deals()
+end
+local function step()
+    if not scan or not db.scan or InCombatLockdown() then return end
+    local A, t = C_AuctionHouse, GetTime()
+    if scan.ask then
+        if t - scan.ask.t < 6 then return end               -- no answer: another search took its place
+        if scan.ask.list then scan.lost = scan.lost + 1 end
+        if scan.lost >= 3 then scan.theirs = true end       -- these searches don't get through, so go item by item
+        scan.ask, scan.queue = nil, {}
+    end
+    if scan.again then                                      -- the player pressed Scan now: a whole round, whatever list is on screen
+        scan.again, scan.theirs, scan.lost, scan.queue, scan.depth, scan.wanted = false, false, 0, {}, {}, {}
+        scan.quiet, scan.swept, scan.busy, scan.tell = 0, t - EVERY, false, true
+    end
+    if t < scan.quiet or buying() or A.IsThrottledMessageSystemReady and not A.IsThrottledMessageSystemReady() then return end
+    local id = #scan.queue == 0 and table.remove(scan.depth, 1)     -- all the prices first, then a closer look at the cheap ones
+    if id then
+        scan.wanted[id] = nil
+        scan.deep = (scan.deep or 0) + 1
+        scan.ask = {id=id, t=t}
+        A.SendSearchQuery(key(id), sorts(), false)
+        return
+    end
+    if scan.busy and #scan.queue == 0 then
+        scan.busy = false
+        finish()
+    end
+    if not scan.theirs then
+        if #scan.queue == 0 and t - scan.swept >= EVERY then
+            local ids = targets()
+            scan.count, scan.swept, scan.busy = #ids, t, true
+            scan.running, scan.share, scan.deep, scan.lists = true, 0, 0, math.ceil(#ids / 100)
+            for j = 1, #ids, 100 do
+                local part = {}
+                for k = j, math.min(#ids, j + 99) do part[#part + 1] = ids[k] end
+                scan.queue[#scan.queue + 1] = part
+            end
+            for old in pairs(deals) do look(old) end        -- still there?
+        end
+        local part = table.remove(scan.queue, 1)
+        if not part then return end
+        local keys, mine = {}, {}
+        for j, x in ipairs(part) do keys[j], mine[x] = key(x), true end
+        scan.ask = {list=mine, t=t}
+        A.SearchForItemKeys(keys, sorts())
+    elseif t - scan.turn >= 2 then                          -- the list on screen is the player's: go through the best items one by one
+        scan.turn = t
+        if scan.at >= #scan.slow then
+            scan.slow, scan.at = targets(), 0
+            scan.running, scan.share, scan.count = true, 0, math.min(60, #scan.slow)
+        end
+        scan.at = scan.at + 1
+        if scan.slow[scan.at] then look(scan.slow[scan.at]) end
+        if scan.at == math.min(60, #scan.slow) then scan.at, scan.count = #scan.slow, scan.at finish() end
+    end
+end
+-- How far this round is, from 0 to 1, and about how many seconds are left. It never runs backwards.
+local function progress()
+    local share, left
+    if scan.theirs then
+        local all = math.max(1, math.min(60, #scan.slow))
+        share, left = scan.at / all, (all - scan.at) * 2.1
+    else
+        local lists = scan.lists or 1
+        local waiting = #scan.queue + (scan.ask and scan.ask.list and 1 or 0)
+        local deep = #scan.depth + (scan.ask and scan.ask.id and 1 or 0)
+        share = 0.6 * (1 - waiting / lists) + (waiting == 0 and 0.4 * (deep == 0 and 1 or 1 - deep / (deep + (scan.deep or 0))) or 0)
+        left = waiting * 2 + deep * 1.4
+    end
+    scan.share = math.max(scan.share or 0, math.min(share, 0.99))
+    return scan.share, left
+end
+-- What the Auction tab shows: a line, how full the bar is (nil for none), a short text at the right, and whether Scan now can be pressed.
+function ns.Scan()
+    if not scan then
+        return neutral and "No scan here. Use the auction house of a big city." or "Open the auction house in a big city. The scan starts by itself.", nil, "", false
+    end
+    if not db.scan then return "The scan is off. Scan now turns it on.", nil, "", true end
+    local n = 0
+    for _ in pairs(deals) do n = n + 1 end
+    if InCombatLockdown() then return "Paused while you fight", scan.share, "", false end
+    if buying() then return "Paused while you buy or sell", scan.share, "", false end
+    if scan.again then return "Starting...", 0, "0%", false end
+    if scan.running then
+        local share, left = progress()
+        if GetTime() < scan.quiet then return "Paused, another search goes first", share, math.floor(share * 100) .. "%", true end
+        return "Checking " .. (scan.count or 0) .. " items" .. (n > 0 and ", " .. n .. (n == 1 and " deal" or " deals") .. " so far" or ""), share,
+            math.floor(share * 100) .. "%, about " .. math.max(1, math.ceil(left)) .. " sec left", false
+    end
+    if scan.rounds == 0 then return "Starting...", 0, "0%", false end
+    local wait = scan.theirs and 0 or math.max(0, math.ceil(EVERY - (GetTime() - scan.swept)))
+    return "Checked " .. (scan.count or 0) .. " items at " .. date("%H:%M", scan.checked) .. ". " .. (n == 0 and "No deals right now." or n == 1 and "1 deal." or n .. " deals."),
+        1, wait > 0 and "Next check in " .. wait .. " sec" or "", true
+end
+function ns.ScanNow()
+    if not scan then return end
+    db.scan, scan.again = true, true
+    UI.Beacon(true)
+end
+local function stopScan()
+    if scan and scan.ticker then scan.ticker:Cancel() end
+    scan, deals = nil, {}
+    UI.Deals()
+    UI.Beacon(false)
+end
+local function startScan()
+    local A = C_AuctionHouse
+    if scan or not data or not ready or not inCity() or not A or not A.SearchForItemKeys or not A.SendSearchQuery or not A.MakeItemKey then return end
+    local t = GetTime()
+    scan = {keys={}, wanted={}, depth={}, queue={}, slow={}, told={}, tell=true, at=0, turn=0, lost=0, rounds=0, quiet=t + 1.5, opened=t, swept=t - EVERY}
+    scan.ticker = C_Timer.NewTicker(0.7, function()
+        step()
+        UI.Progress()
+    end)
+    UI.Deals()
+    UI.Beacon(db.scan)
+end
+-- A list of results came in. Ours holds only items we asked for; any other is the player's.
+local function results(list)
+    if not scan then return false end
+    local mine = scan.ask and scan.ask.list
+    for _, r in ipairs(type(list) == "table" and list or {}) do
+        local id = r.itemKey and r.itemKey.itemID
+        if mine and not mine[id] then mine = nil break end
+    end
+    if not (scan.ask and scan.ask.list) and scan.echo and type(list) == "table" and #list == scan.echo.n
+        and (#list == 0 or (list[1].itemKey and list[1].itemKey.itemID) == scan.echo.id) then return true end      -- the game reports the list on screen again with every item we look at
+    if not mine then
+        if GetTime() - scan.opened > 1.5 then               -- the window loads your favorites by itself when it opens
+            scan.theirs, scan.quiet, scan.queue = true, GetTime() + REST, {}
+        end
+        if scan.ask and scan.ask.list then scan.ask = nil end
+        if type(list) == "table" then scan.echo = {n=#list, id=list[1] and list[1].itemKey and list[1].itemKey.itemID} end
+        return false
+    end
+    for _, r in ipairs(list) do
+        local id, p = r.itemKey.itemID, r.minPrice
+        if (r.itemKey.itemSuffix or 0) == 0 then
+            scan.keys[id] = r.itemKey
+            local _, usually = L.Hunted(data.items[id], Season.cards[id])
+            if p and p > 0 and (r.totalQuantity or 0) > 0 and usually and p <= usually * 0.75 then look(id) end
+        end
+    end
+    local A = C_AuctionHouse
+    if A.HasFullBrowseResults and not A.HasFullBrowseResults() and A.RequestMoreBrowseResults then
+        scan.ask.t = GetTime()
+        A.RequestMoreBrowseResults()
+        return true
+    end
+    scan.ask, scan.lost = nil, 0
+    scan.echo = {n=#list, id=list[1] and list[1].itemKey.itemID}
+    return true
+end
+-- One item's listings came in, for us or for the player. Either way they are worth a look.
+local function listed(item)
+    if not scan or not data then return end
+    local A, commodity = C_AuctionHouse, type(item) ~= "table"
+    local id = commodity and item or item.itemID
+    local ours = scan.ask and scan.ask.id == id
+    if ours then scan.last, scan.lastAt = id, GetTime() end
+    -- the game tells most answers twice, and the second one is still ours
+    if not ours and not (scan.last == id and GetTime() - scan.lastAt < 8) then scan.quiet = math.max(scan.quiet, GetTime() + REST) end
+    local full, levels = true, {}
+    if commodity then
+        for j = 1, math.min(A.GetNumCommoditySearchResults(id) or 0, 200) do
+            local r = A.GetCommoditySearchResultInfo(id, j)
+            local n = r and (r.quantity or 1) - (tonumber(r.numOwnerItems) or 0) or 0
+            if n > 0 and (r.unitPrice or 0) > 0 then levels[#levels + 1] = {r.unitPrice, n} end
+        end
+        full = not A.HasFullCommoditySearchResults or A.HasFullCommoditySearchResults(id)
+    else
+        for j = 1, math.min(A.GetNumItemSearchResults(item) or 0, 200) do
+            local r = A.GetItemSearchResultInfo(item, j)
+            local own = r and r.containsOwnerItem
+            local n = r and (r.quantity or 1) - (own and 1 or 0) or 0
+            if own and (tonumber(r.totalNumberOfOwners) or 1) <= (r.containsAccountItem and 2 or 1) then n = 0 end
+            if n > 0 and (r.buyoutAmount or 0) > 0 then levels[#levels + 1] = {r.buyoutAmount, n} end
+        end
+        full = not A.HasFullItemSearchResults or A.HasFullItemSearchResults(item)
+    end
+    if #levels == 0 and not full then return end            -- still on its way
+    levels.more = not full
+    table.sort(levels, function(a, b) return a[1] < b[1] end)
+    if ours then scan.ask = nil end
+    local plain = commodity or (item.itemSuffix or 0) == 0 and (item.battlePetSpeciesID or 0) == 0
+    if data.items[id] and plain and inCity() and (deals[id] or L.Hunted(data.items[id], Season.cards[id])) and not Season.decks[id]
+        and not (Season.cards[id] and now() >= Season.lastBuy and now() < Season.buyAgain) then judge(id, levels) end
+end
+-- Shows an item in the auction house, as if its name was typed there. Only from the player's own click.
+function ns.ShowListings(id)
+    local A, i = C_AuctionHouse, data and data.items[id]
+    if not scan or not i or not A.SendBrowseQuery or buying() then return end
+    if A.IsThrottledMessageSystemReady and not A.IsThrottledMessageSystemReady() then return end
+    scan.theirs, scan.quiet, scan.ask, scan.queue = true, GetTime() + REST, nil, {}
+    A.SendBrowseQuery({searchString=C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id) or i.n, sorts=sorts(), filters={}, itemClassFilters={}})
+end
+function ns.Deals() return deals, whoami() end
 ns.Recompute = recompute
 local function chores() UI.Todo(P.Todo(whoami()), L.First(whoami() or "")) end
 function Stonks_Toggle()
@@ -620,11 +895,15 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
         self:UnregisterEvent(event)
         db = type(StonksDB) == "table" and StonksDB or {}
         StonksDB = db
-        for k,v in pairs({watch={},mine={},last={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={},opened={}}) do
+        for k,v in pairs({watch={},mine={},last={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={},opened={},news={}}) do
             if type(db[k]) ~= type(v) then db[k] = v end
         end
         for k,v in pairs(ns.Defaults) do
             if type(db[k]) ~= type(v) then db[k] = v end
+        end
+        if not db.longer then                               -- alerts used to leave after 8 seconds, which was easy to miss
+            db.longer = true
+            if db.stay == 8 then db.stay = 12 end
         end
         Season.watched, Season.list = {}, {}
         for _, id in ipairs(Season.watch) do Season.watched[id] = true end
@@ -639,7 +918,8 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
             "PLAYER_EQUIPMENT_CHANGED","PLAYER_LEVEL_UP","BANKFRAME_OPENED","BANKFRAME_CLOSED","PLAYER_REGEN_ENABLED",
             "PLAYER_REGEN_DISABLED","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
             "AUCTION_HOUSE_BROWSE_RESULTS_ADDED","OWNED_AUCTIONS_UPDATED","MAIL_INBOX_UPDATE","TRADE_SKILL_SHOW",
-            "TRADE_SKILL_LIST_UPDATE"}) do self:RegisterEvent(name) end
+            "TRADE_SKILL_LIST_UPDATE","AUCTION_HOUSE_SHOW","COMMODITY_SEARCH_RESULTS_UPDATED","ITEM_SEARCH_RESULTS_UPDATED",
+            "COMMODITY_PRICE_UPDATED","COMMODITY_PURCHASE_SUCCEEDED"}) do pcall(self.RegisterEvent, self, name) end
     elseif event == "PLAYER_ENTERING_WORLD" and not started then
         started = true
         begin(arg == true)                                  -- a real login, not a /reload
@@ -683,8 +963,17 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
             if P.Recipes(whoami()) then debounce("recipes", 0.5) end
             chores()
         end)
-    elseif event == "AUCTION_HOUSE_CLOSED" then neutral = false
-    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then browse(false)
-    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then browse(true, arg) end
+    elseif event == "AUCTION_HOUSE_SHOW" then startScan()
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        neutral = false
+        stopScan()
+    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+        browse(false, nil, results(C_AuctionHouse and C_AuctionHouse.GetBrowseResults and C_AuctionHouse.GetBrowseResults()))
+    elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then browse(true, arg, results(arg))
+    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_UPDATED" then
+        if arg then listed(arg) end
+    elseif event == "COMMODITY_PRICE_UPDATED" or event == "COMMODITY_PURCHASE_SUCCEEDED" then
+        if scan then scan.quiet = GetTime() + 5 end
+    end
 end)
 

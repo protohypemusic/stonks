@@ -227,6 +227,7 @@ function L.Signal(i, owned, now)
             return "SELL", "Sell before " .. L.Day(i.d) ..
                 ", prices fell hard after the last Faire"
         end
+        if i.s and i.p >= i.s and L.Odd(i) then return "SELL", "Listed far above the usual " .. L.Money(i.t) .. ", may not sell that high" end
         if i.s and i.p >= i.s then return "SELL", "Hit your sell price" end
         if i.slip and i.c and i.p > L.BreakEven(i.c) then
             return "SELL", "Falling from its high, still in profit"
@@ -249,8 +250,11 @@ function L.Signal(i, owned, now)
     return "WAIT", reason
 end
 
+-- What one is worth to you. When only a few are listed the cheapest can be many times the usual price, and nobody pays that.
+function L.Odd(i) return i.k ~= "card" and (i.q or 0) <= 5 and i.t and i.t > 0 and i.p > i.t * 3 end
+function L.Fair(i) return L.Odd(i) and i.t or i.p end
 function L.Profit(i, owned)
-    if i.c and owned and owned > 0 then return floor(owned * (i.p * 0.98 * 0.95 - i.c)) end
+    if i.c and owned and owned > 0 then return floor(owned * (L.Fair(i) * 0.98 * 0.95 - i.c)) end
     return nil
 end
 
@@ -345,6 +349,44 @@ end
 local BIG = 150000
 function L.TooBig(i, n)
     return i.k ~= "card" and L.Grade(i) ~= 1 and L.Worth(i, n) >= BIG
+end
+
+-- Live deals: something listed right now at least 25% under its usual price, bought out and listed again.
+local function normal(i)                                    -- the usual price, from days before today, and never above today's market
+    local week = usual(i.H, 1, 4, 3)
+    return week and math.min(i.v, week)
+end
+-- How many to buy at most: a quarter of what the region sells in a day, and never more than 100.
+function L.Most(i) return math.max(1, math.min(100, floor(0.25 * (i.f or 0)))) end
+-- Is it worth looking at live? "Potential" is what the biggest sensible buy would make at 25% off.
+function L.Hunted(i, card)
+    if (i.a or 0) < (card and 25 or SELLS) or (i.f or 0) < (card and 1 or 8) or i.v < 100 then return nil end
+    local usually = normal(i)
+    return usually and usually * 0.18 * L.Most(i), usually
+end
+-- levels: {price, how many} pairs, cheapest first, without the player's own. Tries every sensible amount and keeps the one that makes most.
+-- What is left after the buy sets the relist price, so nobody is cheaper than you. On past prices such buys could still be sold at a profit one or
+-- two days later 94 times in 100, or 83 when far more was listed than usual, so then the player is told to be quick.
+function L.Deal(i, levels, gold, share, least)
+    local usually = normal(i)
+    if not usually or i.bad or not levels[1] or levels[1][1] > usually * 0.75 then return nil end
+    local target, most = math.min(i.v * 0.98, usually), L.Most(i)
+    local budget = gold and gold * share / 100
+    local n, cost, best = 0, 0, nil
+    for j, level in ipairs(levels) do
+        local p, q = level[1], level[2]
+        local take = math.min(q, most - n)
+        if budget then take = math.min(take, floor((budget - cost) / p)) end
+        if take < 1 or p > target * 0.95 / 1.1 then break end
+        n, cost = n + take, cost + take * p
+        local after = take < q and p or levels[j + 1] and levels[j + 1][1]
+        if not after and levels.more then break end         -- the rest of the list is not here, so the next price is unknown
+        local relist = floor(after and math.min(target, after - 1) or target)
+        local make = floor(relist * 0.95) * n - cost
+        if make > (best and best.could or 0) then best = {n=n, cost=cost, top=p, relist=relist, could=make} end
+        if take < q then break end
+    end
+    if best and best.could >= least and best.could >= best.cost * 0.15 then return best end
 end
 
 -- The cheapest way to get a reagent: a vendor, the auction house, or making it from a recipe this character knows.

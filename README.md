@@ -23,8 +23,10 @@ To get the most out of it, do these once on each character: open your bank, your
 - **Portfolio**: what you own, what it is worth and your profit. Says when something is in the bank or the mail.
 - **Buy**: items selling well under their usual price, how many to buy for the gold you have, and a risk tag.
 - **Market**: what is far over or under its usual price, the best sellers, items worth following, and a search over every item. Shows how often each one bounced back after getting cheap. Add your own with `/stonks add` and an item link.
+- **Live deals**: while the auction house is open in a big city, Stonks looks for things listed at least 25% under their usual price and says how many to buy, what to pay, what to relist them for and what that makes. The Auction tab shows how far the scan is, and Scan now starts another. It only looks. You do the buying.
 - **Cards**: every Darkmoon card, how its suit moved in 3 days, which ones lag behind or just jumped, and when to sell before the Faire ends.
 - **Earn**: ways to make gold with your level, skills and recipes, also with no gold to start with.
+- **Alerts**: pop-ups with Open Stonks and Dismiss buttons. The bell keeps the last 50, in case you missed one.
 - **Settings**: the gear button. Sizes, colors, ticker, alerts, budget and risk.
 
 Prices are for the big city auction houses. The neutral ones, such as Booty Bay, have their own prices.
