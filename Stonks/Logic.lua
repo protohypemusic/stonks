@@ -56,6 +56,41 @@ local trade = {[0]=true, [1]=true, [3]=true, [5]=true, [7]=true, [9]=true, [15]=
 function L.Cheap(i, price)
     return price <= math.max(i.v, i.e or 0) * 0.98 * 0.95 / 1.1
 end
+-- 0 is Safe, 1 and 2 Riskier, 3 and up Gamble. A bad record moves an item one grade down, and a Gamble with one is no buy at all.
+function L.Points(i)
+    local points = i.zs + (i.zh or 0) + (i.p >= 4000 and 1 or 0)
+    if i.bad then points = points == 0 and 1 or points < 3 and 3 or 5 end
+    return points
+end
+-- How often buys of each grade made money: first what the test found, then corrected by what really happened on this auction house in the
+-- last three weeks. The updater counts that again with every price update.
+local grades = {{0.82, 0}, {0.62, 0}, {0.51, 0}}
+local names = {"Safe", "Riskier", "Gamble"}
+function L.Score(text)
+    local base, n = {0.82, 0.62, 0.51}, {}
+    for x in (text or ""):gmatch("%d+") do n[#n + 1] = tonumber(x) end
+    for g = 1, 3 do
+        local won, all = n[g * 2 - 1] or 0, (n[g * 2 - 1] or 0) + (n[g * 2] or 0)
+        grades[g] = {(won + 40 * base[g]) / (all + 40), all}
+    end
+end
+function L.Grade(i)
+    if not i.zs then return nil end
+    local points = L.Points(i)
+    return points == 0 and 1 or points < 3 and 2 or 3
+end
+local function odds(g)
+    local n = floor(grades[g][1] * 10 + 0.5)
+    return n == 5 and "about half the time" or "about " .. n .. " times in 10"
+end
+-- Which buy first: the safest grade, then the most gold. On past prices that beat going for the most gold, which lost.
+function L.Better(a, b)
+    local x, y = L.Grade(a.i) or 4, L.Grade(b.i) or 4
+    if x ~= y then return x < y end
+    x, y = a.could or L.Worth(a.i), b.could or L.Worth(b.i)
+    if x ~= y then return x > y end
+    return a.id < b.id
+end
 -- Works out what to pay, what to ask, how many, and the risk. Tested on past prices of one auction house (US PvP, Horde).
 function L.Study(id, i, season, now)
     local card, faire = season.cards[id], season.faire[id]
@@ -89,10 +124,19 @@ function L.Study(id, i, season, now)
             i.g = floor(math.max(1, math.min(n, spread, 0.25 * (i.f or 0))))
         end
     end
+    -- Learn from mistakes: when earlier dips of this very item mostly lost money, later ones did too (tested on both factions).
+    -- A good record did not make the next buy any safer, so it never raises the grade.
+    local won, lost = (i.R or ""):match("^(%d+),(%d+)$")
+    if won and not card then
+        i.won, i.lost = tonumber(won), tonumber(lost)
+        if i.won + i.lost >= 2 and i.won < 0.4 * (i.won + i.lost) then
+            i.bad = 1
+            if i.zs and L.Points(i) >= 5 then i.ok = nil end
+        end
+    end
+    local g = not card and L.Grade(i)
+    if g and i.ok and grades[g][2] >= 60 and grades[g][1] < 0.45 then i.ok, i.off = nil, 1 end      -- this grade keeps losing here lately
     i.t = usual(i.H, 2, 15, 7)
-    local days = L.List(card and i.L or i.H)
-    local yesterday = days[#days - 1]
-    i.y = yesterday and yesterday > 0 and yesterday or nil
     if card then
         i.k = "card"
         if now < season.sellBy then i.d = season.sellBy end
@@ -134,6 +178,8 @@ function L.Signal(i, owned, now)
     end
     local reason = i.b and "Buy under " .. L.Money(i.b) or "No buy price"
     if i.fl and i.b and i.p <= i.b then return "WAIT", "Many more listed than usual, may fall further" end
+    if i.bad and not i.ok and i.b and i.p <= i.b then return "WAIT", "Cheap, but it paid off only " .. i.won .. " of " .. i.won + i.lost .. " times before" end
+    if i.off and i.b and i.p <= i.b then return "WAIT", "Cheap, but buys this risky keep losing lately" end
     if L.Buy(i) then
         return "BUY", reason .. (i.r and ", relist up to " .. L.Money(i.r) or "")
     end
@@ -145,9 +191,9 @@ function L.Profit(i, owned)
     return nil
 end
 
-function L.Change(i)
-    if i.y and i.y > 0 then return (i.k == "card" and i.p or i.v) / i.y - 1 end      -- cards: the cheapest, because a few high listings swing their value
-    return nil
+-- Cheap or pricey: the cheapest one now against its usual price in the last two weeks.
+function L.Versus(i)
+    return i.t and i.t > 0 and i.p / i.t - 1 or nil
 end
 
 local rank = {SELL=1, BUY=2, HOLD=3}
@@ -193,17 +239,16 @@ function L.Fit(i, gold, share)
     return math.min(n, floor(gold * share / 100 / i.p))
 end
 
--- How often buys like this made money on past prices: Safe about 8 in 10, Riskier 6 in 10, Gamble 5 in 10.
-local odds = {Safe="about 8 times in 10", Riskier="about 6 times in 10", Gamble="about half the time"}
 function L.Risk(i)
     if not i.zs then return nil end
-    local points = i.zs + (i.zh or 0) + (i.p >= 4000 and 1 or 0)
-    local tag = points == 0 and "Safe" or points < 3 and "Riskier" or "Gamble"
+    local points, g = L.Points(i), L.Grade(i)
+    local tag = names[g]
     local why = {}
     why[1] = i.zs == 0 and "fewer listed than usual" or i.zs == 2 and "more listed than usual" or "about as many listed as usual"
     if i.zh == 1 then why[2] = "rarely reached the relist price this week" end
     if i.p >= 4000 then why[#why + 1] = "costs 40s or more" end
-    return tag, "Buys like this made money " .. odds[tag] .. ": " .. table.concat(why, ", "), points
+    if i.bad then why[#why + 1] = "it paid off only " .. i.won .. " of the last " .. i.won + i.lost .. " times it got this cheap" end
+    return tag, "Buys like this made money " .. odds(g) .. ": " .. table.concat(why, ", "), points
 end
 -- Does this fit the risk the player wants? wanted is "All", "No gambles" or "Safe only".
 function L.Dares(i, wanted)

@@ -8,7 +8,7 @@ local tabs, rows, pool, bars, lists = {}, {}, {}, {}, {{},{},{},{}}
 local totals, people, profiles, traders = {}, {}, {}, {}
 local wide, me, buyer, tape = {}, nil, nil, {}
 local selected, offset, distance, span, picked = 1, 0, 0, 0, nil
-local queue, timer, combat, whose, realms, notice, todo = {}, nil, false, nil, nil, nil, nil
+local queue, timer, combat, whose, realms, notice, todo, search = {}, nil, false, nil, nil, nil, nil, nil
 local now = GetServerTime or time
 
 -- Colors by name. A skin swaps the ones that set the mood; green, red and amber always mean the same thing.
@@ -35,12 +35,12 @@ local function rgb(hex)
 end
 local function tint(hex, text) return "|cff" .. hex .. text .. "|r" end
 local function money(n) return n and L.Money(n) or "-" end
-local function arrow(up) return "|T" .. MEDIA .. (up and "up" or "down") .. ":9:9:0:0|t " end
 local function change(i)
-    local x = L.Change(i)
+    local x = L.Versus(i)
     if not x then return tint(C.dim,"-") end
-    if math.abs(x) < 0.0005 then return tint(C.dim,"0.0%") end
-    return arrow(x > 0) .. tint(x > 0 and C.green or C.red, string.format("%.1f%%", math.abs(x)*100))
+    local n = math.floor(math.abs(x)*100+0.5)
+    if n < 10 then return tint(C.dim,"usual") end
+    return tint(x > 0 and C.amber or C.green, (n > 300 and "300%+" or n .. "%") .. (x > 0 and " over" or " under"))
 end
 local function gain(n)
     if not n then return tint(C.dim,"-") end
@@ -211,7 +211,7 @@ local function chart(id)
     local ok = first ~= nil and #h > 1
     quote.nochart:SetShown(not ok)
     quote.range:SetText(ok and ("Low " .. tint(C.white,money(lo)) .. "   High " .. tint(C.white,money(hi))) or "")
-    quote.days:SetText(ok and ("Typical, " .. #h .. " days") or "")
+    quote.days:SetText(ok and ("Price, " .. #h .. " days") or "")
     local n = ok and math.min(#h,30) or 0
     local step = n > 0 and CW/n or 0
     local cap, foot = C.green, C.rise
@@ -246,8 +246,8 @@ local function showQuote(r)
     quote.price:SetText(money(i.p))
     quote.change:ClearAllPoints()
     quote.change:SetPoint("TOPLEFT",quote.body,"TOPLEFT",24+math.ceil(quote.price:GetStringWidth()),-59)
-    local x = L.Change(i)
-    quote.change:SetText(change(i) .. (x and tint(C.dim,"  since yesterday") or ""))
+    local x = L.Versus(i)
+    quote.change:SetText(x and (math.abs(x) < 0.095 and tint(C.dim,"about its usual price") or change(i) .. tint(C.dim," its usual price")) or "")
     local own = r.owned .. (r.up > 0 and r.up < r.owned and " (" .. r.up .. " listed)" or "")
     local function pair(k,v) return tint(C.dim,k .. " ") .. v .. "   " end
     if r.stats then
@@ -259,7 +259,7 @@ local function showQuote(r)
             pair("Break even",money(L.BreakEven(i.c))) .. pair("Profit",gain(r.profit)))
     else
         quote.stats:SetText((r.owned > 0 and pair("Own",own) or "") .. pair("Buy under",money(i.b)) ..
-            pair("Relist up to",money(i.r)) .. pair("Typical",money(i.m)))
+            pair("Relist up to",money(i.r)) .. pair("Usual",money(i.t)))
     end
     chart(r.id)
 end
@@ -294,11 +294,11 @@ local function buildQuote()
     end
 end
 
-local titles = {"Portfolio","Buy","Watchlist","Earn"}
+local titles = {"Portfolio","Buy","Market","Earn"}
 local columns = {
-    {{"Signal",60},{"Item",200},{"Held by",98,true},{"Qty",42},{"Cheapest",90},{"Change",80},{"Profit",98}},
+    {{"Signal",60},{"Item",200},{"Held by",98,true},{"Qty",42},{"Cheapest",90},{"Vs usual",80},{"Profit",98}},
     {{"Signal",60},{"Item",182},{"Risk",100,true},{"Cheapest",82},{"How many",68},{"Costs",84},{"Could make",92}},
-    {{"Signal",60},{"Item",290},{"Cheapest",112},{"Change",96},{"Typical",110}},
+    {{"Signal",60},{"Item",236},{"Cheapest",96},{"Vs usual",88},{"Usual",96},{"Past dips",92}},
     {{"Way",60},{"Item",206},{"Cheapest",84},{"Sells a day",84},{"How many",74},{"Costs",68},{"Could make",92}}
 }
 local function width(j,col) return col[2] + (j == 2 and W-700 or 0) end      -- a wider window gives the room to the names
@@ -310,7 +310,7 @@ local sorts = {
     ["Held by"]=function(r) return r.held:lower() end,
     Qty=function(r) return r.owned end,
     Cheapest=function(r) return r.i.p end,
-    Change=function(r) return L.Change(r.i) end,
+    ["Vs usual"]=function(r) return L.Versus(r.i) end,
     Profit=function(r) return r.profit end,
     ["Buy under"]=function(r) return r.i.b end,
     Way=function(r) return r.sig end,
@@ -319,7 +319,8 @@ local sorts = {
     Costs=function(r) return r.cost end,
     ["Could make"]=function(r) return r.could end,
     ["Sells a day"]=function(r) return r.i.f end,
-    Typical=function(r) return r.i.m end
+    Usual=function(r) return r.i.t end,
+    ["Past dips"]=function(r) return r.i.won and r.i.won/(r.i.won+r.i.lost) end
 }
 local function textual(name) return name == "Signal" or name == "Way" or name == "Risk" or name == "Item" or name == "Held by" end
 local shown = {}
@@ -341,10 +342,7 @@ local function fitted()
             else rest[#rest+1] = copy end
         end
     end
-    table.sort(buys,function(a,b)
-        if a.could ~= b.could then return a.could > b.could end
-        return a.id < b.id
-    end)
+    table.sort(buys,L.Better)                               -- safest first, then the most gold
     for j = #buys, 41, -1 do buys[j] = nil end
     for _,r in ipairs(rest) do buys[#buys+1] = r end
     return buys
@@ -363,6 +361,8 @@ end
 local function arrange()
     if selected == 2 then lists.fit = fitted() elseif selected == 4 then lists[4] = earning() end
     local list, by = selected == 2 and lists.fit or lists[selected], db.sort[selected]
+    local wanted = selected == 3 and strtrim(search:GetText() or "") or ""
+    if #wanted > 1 then list = ns.Find(wanted) end
     if selected == 1 and db.who ~= "" and totals[db.who] then       -- one character's share of each item
         local mine = {}
         for _,r in ipairs(list) do
@@ -401,9 +401,10 @@ local function arrange()
     end)
 end
 local blanks = {"Nothing here worth listing.",
-    "Nothing worth buying with this much gold right now. Try the Earn tab.", "Use /stonks add <item ID> to watch an item.",
+    "Nothing worth buying with this much gold right now. Try the Earn tab.", "No item with that name in the prices.",
     "Nothing found yet. Open your profession windows once, so Stonks learns your recipes."}
 local notes = {[2]="First check the next cheapest listing is at least 15% higher. Use a big city's auction house.",
+    [3]="Under usual is cheap, over usual is pricey. Past dips: how often it bounced back within a week.",
     [4]="Could make: 40 gathered, 60 kills or up to 10 made or bought, sold just under today's cheapest."}
 local function cells(f, header)
     f.cells = {}
@@ -428,7 +429,10 @@ local function paint(f,r)
             values[3],values[4],values[5],values[6],values[7] = r.sig == "BUY" and danger(i) or i.b and tint(C.dim,"under " .. money(i.b)) or "",money(i.p),r.n or "-",money(r.cost),gain(r.could)
         elseif selected == 4 then
             values[4],values[5],values[6],values[7] = i.f or "-",r.n,r.cost > 0 and money(r.cost) or tint(C.green,"Free"),gain(r.could)
-        else values[4],values[5] = change(i),money(i.m) end
+        else
+            values[4],values[5] = change(i),money(i.t)
+            values[6] = i.won and tint(i.bad and C.red or C.text,i.won .. " of " .. i.won+i.lost) or tint(C.dim,"-")
+        end
     end
     for j=#columns[selected]+1,7 do f.cells[j]:Hide() end
     for j,col in ipairs(columns[selected]) do
@@ -462,8 +466,9 @@ local function render()
         b.text:SetTextColor(rgb(j == selected and C.white or C.dim))
     end
     note:SetShown(notes[selected] ~= nil)
-    note:SetText(notes[selected] or "")
-    picker:SetShown(selected == 1 and #people > 0 or notes[selected] ~= nil and #traders > 0)
+    note:SetText(selected == 3 and not ns.Scored() and "To see past dips, run Install Stonks from the newest download once." or notes[selected] or "")
+    picker:SetShown(selected == 1 and #people > 0 or (selected == 2 or selected == 4) and #traders > 0)
+    search:SetShown(selected == 3)
     totalUp()
     paint(headings)
     local by, x = db.sort[selected], 0
@@ -572,6 +577,30 @@ local function buildPicker(strip)
     drop:SetPoint("RIGHT",-10,0)
     glow(picker,0.2)
     picker:SetScript("OnClick",openMenu)
+    search = right(box(strip,0,0,220,22,"EditBox"),strip,12,3)
+    fill(search,"navy")
+    if not search:SetFont(MEDIA .. "FiraSans-Medium.ttf",13,"") then search:SetFont(STANDARD_TEXT_FONT,13,"") end
+    search:SetAutoFocus(false)
+    search:SetMaxLetters(40)
+    search:SetTextInsets(10,10,0,0)
+    paintWith(function() search:SetTextColor(rgb(C.white)) end)
+    local hint = label(search,10,0,200,22,13,"Medium",nil,"dim")
+    hint:SetText("Search every item")
+    search:SetScript("OnTextChanged",function(self)
+        hint:SetShown(self:GetText() == "")
+        if selected ~= 3 or not window:IsShown() then return end
+        offset = 0
+        arrange()
+        requote(#self:GetText() > 1)
+        render()
+    end)
+    search:SetScript("OnEscapePressed",function(self)
+        self:SetText("")
+        self:ClearFocus()
+    end)
+    search:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
+    search:SetScript("OnHide",function(self) self:ClearFocus() end)
+    search:Hide()
     menu = right(box(window,0,0,220,26),window,12,TABS+27)
     menu:SetFrameLevel(window:GetFrameLevel()+20)
     menu:EnableMouse(true)
@@ -843,7 +872,7 @@ local function populate(all)
             drag(f,bar,"ticker")
         end
         bind(f,r)
-        f.text:SetText(tint(C.white,r.i.n) .. "  " .. money(r.i.p) .. "  " .. change(r.i))
+        f.text:SetText(tint(C.white,r.i.n) .. "  " .. money(r.i.p) .. "  " .. change(r.i) .. (math.abs(L.Versus(r.i) or 0) >= 0.095 and tint(C.dim," usual") or ""))
         local width = 34 + math.ceil(f.text:GetStringWidth())
         local act = r.sig == "BUY" or r.sig == "SELL"
         f.sig:SetShown(act)
@@ -1362,7 +1391,7 @@ end
 
 -- What the walkthrough in Tour.lua draws with.
 UI.Kit = {C=C, media=MEDIA, box=box, label=label, fill=fill, shade=shade, glow=glow, gradient=gradient, badge=badge, setBadge=setBadge,
-    paintWith=paintWith, tint=tint, money=money, gain=gain, arrow=arrow, rgb=rgb, Settings=function() return db end}
+    paintWith=paintWith, tint=tint, money=money, gain=gain, rgb=rgb, Settings=function() return db end}
 function UI.Open() open() end
 function UI.Init(settings)
     db = settings

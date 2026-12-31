@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=8, minbuy=20000, fit=true, share=30, risk="All"}
-ns.Version = "0.5.1"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.6.0"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -25,7 +25,7 @@ local function load(file, house)
     for id, i in pairs(items) do
         if type(id) ~= "number" or type(i) ~= "table" or type(i.n) ~= "string" or type(i.p) ~= "number" or type(i.v) ~= "number" then return nil end
     end
-    return {ts=shelf.ts, items=items}
+    return {ts=shelf.ts, R=type(shelf.R) == "string" and shelf.R or nil, items=items}
 end
 
 local function age()
@@ -141,7 +141,101 @@ function ns.Earn(p)
     return L.Earn(ns.Facts, quote, p, db.fit and db.share or 100, zone, db.recipes[p.name])
 end
 
-local rank = {SELL=1, BUY=2, HOLD=3, LISTED=4, EQUIPPED=5, WAIT=6}
+function ns.Scored() return data and data.R ~= nil end
+-- What stands out today, picked from every item once per price file: far over or under the usual price, and where most gold changes hands.
+local market, latest = {}, {}
+local function movers()
+    if market.of == data then return market end
+    local all = {}
+    market = {of=data, over={}, rest={}}
+    for id, i in pairs(data.items) do
+        if (i.f or 0) >= 20 and i.v >= 500 and (i.a or 0) >= 25 and i.H and not Season.cards[id] then
+            local x = L.Versus(quote(id))
+            if x then all[#all + 1] = {id=id, gold=i.f * i.v, over=x, under=-x} end
+        end
+    end
+    local picked = {}
+    local function take(n, key, fits)
+        table.sort(all, function(a, b)
+            if a[key] ~= b[key] then return a[key] > b[key] end
+            return a.id < b.id
+        end)
+        for _, x in ipairs(all) do
+            if n == 0 then break end
+            if not picked[x.id] and fits(x) then
+                picked[x.id], n = true, n - 1
+                market[#market + 1] = x.id
+                if key == "over" then market.over[#market.over + 1] = x.id elseif key == "gold" then market.rest[#market.rest + 1] = x.id end
+            end
+        end
+    end
+    take(12, "over", function(x) return x.over >= 0.3 and x.over < 1 end)      -- more than that is a sold-out item, not a price
+    take(12, "under", function(x) return x.under >= 0.1 end)
+    take(24, "gold", function() return true end)
+    return market
+end
+-- The ticker's 20 items, chosen again with every price update and every look at the auction house: what you should sell, the best buys, what
+-- is almost cheap enough, what sells far over its usual price, then the best sellers. Items added by the player always come along.
+local TAPE = 20
+local function pick(rows, gold)
+    local sells, buys, near, tape, on = {}, {}, {}, {}, {}
+    for _, r in pairs(rows) do
+        local i = r.i
+        if r.sig == "SELL" and not r.worn then sells[#sells + 1] = r
+        elseif r.sig == "BUY" then
+            if L.Dares(i, db.risk) and L.Fit(i, gold, db.share) >= 1 then buys[#buys + 1] = r end
+        elseif r.owned == 0 and i.ok and i.k ~= "card" and not i.fl and not i.bad and i.b and i.p > i.b and i.p <= i.b * 1.15 and L.Grade(i) then near[#near + 1] = r end
+    end
+    table.sort(sells, function(a, b)
+        if a.value ~= b.value then return a.value > b.value end
+        return a.id < b.id
+    end)
+    table.sort(buys, L.Better)
+    table.sort(near, L.Better)
+    local function add(list, most)
+        for _, r in ipairs(list) do
+            if most == 0 or #tape >= TAPE then return end
+            if type(r) == "number" then r = rows[r] end
+            if r and not on[r.id] then
+                on[r.id], most = true, most - 1
+                tape[#tape + 1] = r
+            end
+        end
+    end
+    add(sells, 6)
+    add(buys, 8)
+    add(near, 4)
+    add(market.over, 4)
+    add(buys, TAPE)
+    add(near, TAPE)
+    add(market.rest, TAPE)
+    for _, id in ipairs(db.watch) do
+        if rows[id] and not on[id] then on[id], tape[#tape + 1] = true, rows[id] end
+    end
+    return tape
+end
+-- Any item by name, the best sellers first.
+function ns.Find(text)
+    text = text:lower()
+    local found, list = {}, {}
+    if not data then return list end
+    for id, i in pairs(data.items) do
+        if i.n:lower():find(text, 1, true) then found[#found + 1] = id end
+    end
+    table.sort(found, function(a, b)
+        local x, y = data.items[a].f or 0, data.items[b].f or 0
+        if x ~= y then return x > y end
+        return a < b
+    end)
+    for j = 1, math.min(#found, 60) do
+        local id = found[j]
+        local i = quote(id)
+        local sig, reason = L.Signal(i, 0, now())
+        list[j] = latest[id] or {id=id, i=i, owned=0, up=0, value=0, holders={}, listed={}, places={}, held="", sig=sig, reason=reason, ts=data.ts}
+    end
+    return list
+end
+
 local function recompute()
     if not ready or not data then return end
     if InCombatLockdown() then dirty = true return end      -- counting every item waits until the fight is over
@@ -149,7 +243,7 @@ local function recompute()
     local t, player = now(), whoami()
     local count = player and ((C_Item and C_Item.GetItemCount) or GetItemCount)
     local watched, current, rows = {}, {}, {}
-    local portfolio, buys, watch, ticker = {}, {}, {}, {}
+    local portfolio, buys, watch = {}, {}, {}
     local worn, stuck, bound = gear()
     if player then
         profile(player)
@@ -189,13 +283,15 @@ local function recompute()
     include(Season.watch)
     include(Season.list)
     include(db.watch)
+    local extra = {}
+    for _, id in ipairs(movers()) do extra[id] = true end
     for id, base in pairs(data.items) do
         local have, on = count and count(id, true) or 0, worn[id] or 0
         local seen = live[id]
         local price = seen and seen.t > data.ts and seen.p or base.p
         local mail, up = player and P.Mail(player, id) or 0, player and P.Listed(player, id) or 0
         -- Most of the file is neither owned, watched nor a buy; leave those before building anything.
-        if have > 0 or on > 0 or mail > 0 or up > 0 or others[id] or watched[id] or L.Cheap(base, price) and L.Buy(quote(id)) then
+        if have > 0 or on > 0 or mail > 0 or up > 0 or others[id] or watched[id] or extra[id] or L.Cheap(base, price) and L.Buy(quote(id)) then
             local i = L.Copy(quote(id))
             local holders, listed, places, owned = {}, {}, {}, 0
             local function put(name, bag, bank, post, sale)
@@ -238,11 +334,7 @@ local function recompute()
             if sig == "BUY" and not watched[id] and L.Worth(i) < math.min(5000, math.max(500, (gold or 0) * 0.003)) then
                 sig = "WAIT"                                -- a few coppers are only worth it when you have few
             end
-            if sig == "BUY" and not watched[id] and L.Worth(i) >= 20000 then
-                watch[#watch + 1] = id                      -- a good one rolls by on the ticker too
-                watched[id] = #watch
-            end
-            if all > 0 or on > 0 or watched[id] or sig == "BUY" then
+            if all > 0 or on > 0 or watched[id] or extra[id] or sig == "BUY" then
                 local extra = db.mine[id]
                 local cost, gain = i.p * all, L.Profit(i, all)
                 local hush, broke = quiet(i, sig, cost, seen and seen.t > data.ts or extra, gold)
@@ -272,15 +364,17 @@ local function recompute()
         if a.value ~= b.value then return a.value > b.value end
         return a.id < b.id
     end)
-    for j, id in ipairs(watch) do
-        local row = rows[id]
-        watch[j], ticker[j] = row, row
-        if row.sig == "WAIT" then buys[#buys+1] = row end
+    for _, id in ipairs(watch) do
+        if rows[id].sig == "WAIT" then buys[#buys+1] = rows[id] end
     end
-    table.sort(ticker, function(a,b)
-        if a.sig ~= b.sig then return rank[a.sig] < rank[b.sig] end
-        return watched[a.id] < watched[b.id]
-    end)
+    local tape, listed, all = pick(rows, db.fit and gold or nil), {}, {}
+    local function list(row)
+        if row and not listed[row.id] then listed[row.id], all[#all+1] = true, row end
+    end
+    for _, row in ipairs(tape) do list(row) end             -- the Market tab: the ticker's picks, then what else stands out, then the watched ones
+    for _, id in ipairs(market) do list(rows[id]) end
+    for _, id in ipairs(watch) do list(rows[id]) end
+    latest = rows
     if player then db.own[player] = own end                 -- for when you look from another character
     local profiles = {}
     for name, p in pairs(db.chars) do
@@ -293,7 +387,7 @@ local function recompute()
         profiles[name] = profiles[name] or {name=name}
         if name ~= player then profiles[name].g = g end
     end
-    UI.Update({portfolio, buys, watch, {}}, ticker, totals, player, profiles)
+    UI.Update({portfolio, buys, all, {}}, tape, totals, player, profiles)
     age()
     for id, old in pairs(db.last) do                        -- a buy that comes and goes within six hours is told once
         if old.sig == "BUY" and old.t and t - old.t < 21600 and (not current[id] or current[id].sig == "WAIT") then current[id] = old end
@@ -436,6 +530,7 @@ local function begin()
     end
     if house then shelve(house) end
     data = load(Stonks_Prices, house)
+    L.Score(data and data.R)
     if not house then missing = side and P.Realm() == "Hardcore" and "There are no prices for Hardcore realms yet" or side and "Which realm type do you play on?" or "Pick a faction first, then /reload"
     elseif not data then
         missing = type(Stonks_Prices) == "table" and "Prices for " .. P.Labels[set] .. " " .. side .. " are not here yet. Type /reload, wait 10 minutes, then /reload again"

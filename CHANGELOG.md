@@ -1,5 +1,14 @@
 # Changes
 
+## 0.6.0, December 31, 2026
+- Learns from mistakes: every item has its own track record, worked out again with each price update. Items that kept losing money after a dip get a worse risk grade, or are no longer suggested.
+- Keeps score: how often Safe, Riskier and Gamble buys really paid off on your auction house in the last weeks. A grade that keeps losing is no longer suggested.
+- The ticker picks its 20 items by itself, again with every price update: what to sell, the best buys, what is almost cheap enough, and what is pricey right now. Items you added always come along.
+- Prices now say "24% under usual" or "31% over usual" instead of up or down since yesterday.
+- The Buy tab starts with the safest buys. On past prices, going for the biggest possible profit lost gold.
+- The Watchlist is now the Market: what stands out today, the best sellers, and a search over every item.
+- The track record and the score need the new updater: run Install Stonks from the new Stonks-Setup.zip once.
+
 ## 0.5.1, December 31, 2026
 - "New version out!" with a Reload button, when a guildmate already has a newer Stonks.
 - A checklist under the window shows what each character still has to open once: bank, mailbox and professions.

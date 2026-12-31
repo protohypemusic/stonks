@@ -9,7 +9,7 @@ param([switch]$Install, [switch]$Uninstall, [switch]$Now, [string]$Game, [string
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$Tool = 1
+$Tool = 2
 $Repo = 'protohypemusic/stonks'
 $Site = 'https://umbralmarket.com/api/forever/v1'
 $Agent = "stonks-addon-updater/$Tool (+https://github.com/$Repo)"
@@ -53,6 +53,33 @@ public static class StonksFeed {
         for (int j = Math.Max(0, days.Length - last); j < days.Length; j++) { var d = days[j] as object[]; if (b.Length > 0) b.Append(','); b.Append(d == null ? "0" : Int(Num(d[field]))); }
         return b.ToString();
     }
+    static double Middle(List<double> a) { a.Sort(); int n = a.Count; return n == 0 ? 0 : n % 2 == 1 ? a[n / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; }
+    // The item's own track record: every time it got cheap enough to buy, did it reach the relist price or at least a profit within a week? Counted at most once per three days.
+    static string Record(object[] days, int low, int mkt, int qty, int[] score) {
+        int n = days.Length, won = 0, lost = 0, last = -9; var x = new double[n][];
+        for (int j = 0; j < n; j++) { var d = days[j] as object[]; if (d != null) x[j] = new[] { Num(d[low]), Num(d[mkt]), Num(d[qty]) }; }
+        for (int d = 14; d < n - 7; d++) {
+            if (x[d] == null || d - last < 3) continue;
+            var week = new List<double>(); var listed = new List<double>();
+            for (int j = d - 3; j <= d; j++) if (x[j] != null) week.Add(x[j][1]);
+            for (int j = d - 7; j < d; j++) if (x[j] != null) listed.Add(x[j][2]);
+            if (week.Count < 3 || listed.Count < 5) continue;
+            double normal = Middle(listed), target = Math.Min(x[d][1] * 0.98, Middle(week)), paid = x[d][0];
+            if (normal <= 0 || paid <= 0 || x[d][2] >= 1.5 * normal || paid > target * 0.95 / 1.1 || paid > 0.92 * x[d][1]) continue;
+            bool win = false;
+            for (int j = d + 1; j <= d + 7 && !win; j++) win = x[j] != null && x[j][0] >= target;
+            if (!win) win = Math.Min(target, x[d + 7] != null ? x[d + 7][0] : paid) * 0.95 > paid;
+            if (win) won++; else lost++;
+            // The scoreboard: how each risk grade did in the last three weeks that are finished. Same rules as in Logic.lua.
+            if (score != null && d >= n - 28 && x[d][1] >= 100) {
+                bool reached = false; for (int j = d - 7; j < d; j++) if (x[j] != null && x[j][0] >= target) reached = true;
+                double share = x[d][2] / normal; int points = (share < 0.9 ? 0 : share < 1.15 ? 1 : 2) + (reached ? 0 : 1) + (paid >= 4000 ? 1 : 0);
+                score[(points == 0 ? 0 : points < 3 ? 2 : 4) + (win ? 0 : 1)]++;
+            }
+            last = d;
+        }
+        return won + lost == 0 ? "" : ",R=\"" + won + "," + lost + "\"";
+    }
     public static string House(string itemsJson, string histJson, string key) {
         var a = Parse(itemsJson); var h = Parse(histJson); var f = new Dictionary<string, int>(); var fields = (object[])a["fields"];
         for (int j = 0; j < fields.Length; j++) f[(string)fields[j]] = j;
@@ -62,8 +89,7 @@ public static class StonksFeed {
             int id = Convert.ToInt32(r[f["id"]]); bool plain = string.IsNullOrEmpty(Convert.ToString(r[f["bkey"]])) && string.IsNullOrEmpty(Convert.ToString(r[f["sfx"]]));
             if (!rows.ContainsKey(id)) { order.Add(id); rows[id] = r; } else if (plain) rows[id] = r;
         }
-        var hist = (Dictionary<string, object>)h["items"]; var b = new StringBuilder(); int n = 0;
-        b.Append("[\"" + key + "\"]={ts=" + Int(Num(a["ts"])) + ",items=function() return {\n");
+        var hist = (Dictionary<string, object>)h["items"]; var b = new StringBuilder(); int n = 0; var score = new int[6]; var trade = new HashSet<int> { 0, 1, 3, 5, 7, 9, 15 };
         foreach (int id in order) {
             var r = rows[id]; double p = Num(r[f["minp"]]), v = Num(r[f["mkt"]]), e = Num(r[f["med"]]), sold = Num(r[f["sold_per_day"]]), w = Num(r[f["avg_sale"]]); object days; hist.TryGetValue(id.ToString(CultureInfo.InvariantCulture), out days);
             if (p <= 0 || v <= 0 || (days == null && sold < 0.2)) continue;
@@ -74,11 +100,11 @@ public static class StonksFeed {
             if (Num(r[f["sale_rate"]]) > 0) b.Append(",a=" + Int(Num(r[f["sale_rate"]]) * 100 + 0.0001));
             if (w > 0) b.Append(",w=" + Int(w));
             var d = days as object[];
-            if (d != null) b.Append(",H=\"" + Days(d, g["mkt"], 30) + "\",L=\"" + Days(d, g["minp"], 8) + "\",Q=\"" + Days(d, g["qty"], 8) + "\"");
+            if (d != null) b.Append(",H=\"" + Days(d, g["mkt"], 30) + "\",L=\"" + Days(d, g["minp"], 8) + "\",Q=\"" + Days(d, g["qty"], 8) + "\"" + Record(d, g["minp"], g["mkt"], g["qty"], sold >= 8 && Num(r[f["sale_rate"]]) >= 0.25 && trade.Contains((int)Num(r[f["cls"]])) ? score : null));
             b.Append("},\n"); n++;
         }
         if (n < 100) throw new Exception("only " + n + " items came back");
-        return b.Append("} end},\n").ToString();
+        return "[\"" + key + "\"]={ts=" + Int(Num(a["ts"])) + ",R=\"" + string.Join(",", score) + "\",items=function() return {\n" + b.Append("} end},\n").ToString();
     }
 }
 '@

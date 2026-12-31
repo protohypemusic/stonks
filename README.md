@@ -22,7 +22,7 @@ To get the most out of it, do these once on each character: open your bank, your
 
 - **Portfolio**: what you own, what it is worth and your profit. Says when something is in the bank or the mail.
 - **Buy**: items selling well under their usual price, how many to buy for the gold you have, and a risk tag.
-- **Watchlist**: items worth following. Add your own with `/stonks add` and an item link.
+- **Market**: what is far over or under its usual price, the best sellers, items worth following, and a search over every item. Shows how often each one bounced back after getting cheap. Add your own with `/stonks add` and an item link.
 - **Earn**: ways to make gold with your level, skills and recipes, also with no gold to start with.
 - **Settings**: the gear button. Sizes, colors, ticker, alerts, budget and risk.
 
@@ -30,7 +30,9 @@ Prices are for the big city auction houses. The neutral ones, such as Booty Bay,
 
 ## How good are the tips?
 
-The rules were tested on seven weeks of past prices from one auction house (US PvP, Horde). In weeks that were not used to choose the rules, buys tagged **Safe** made money 82% of the time, **Riskier** 62% and **Gamble** 51%. Other auction houses may behave differently, and nothing is certain. Don't bet gold you need.
+The rules were tested on seven weeks of past prices from one auction house (US PvP, Horde). In weeks that were not used to choose the rules, buys tagged **Safe** made money 82% of the time, **Riskier** 62% and **Gamble** 51%. On US PvP Alliance, which was not used to choose them either, Safe won 81%. Other auction houses may behave differently, and nothing is certain. Don't bet gold you need.
+
+Stonks also keeps a record of each item: how often it bounced back after getting cheap. The updater works it out again from the last seven weeks with every price update. Items that mostly lost money get a worse grade, because in the test they kept losing. A good record does not raise the grade, because that did not help.
 
 ## What the updater does
 

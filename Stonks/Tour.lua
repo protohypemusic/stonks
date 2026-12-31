@@ -23,7 +23,7 @@ local function signal(f, x, y, w, h, size, sig)
     local b = badge(f, x, y, w, h, size)
     paintWith(function() setBadge(b, sig) end)
 end
-local function moved(up, text) return K.arrow(up) .. tint(up and C.green or C.red, text) end
+local function versus(over, text) return tint(over and C.amber or C.green, text) end
 
 -- One table: columns are {title, width, align}, and each cell is text or a function that makes it.
 local function sheet(f, y, columns, items, size, tall)
@@ -61,10 +61,10 @@ local function hello(f)
     small:SetSize(30, 30)
     small:SetPoint("LEFT")
     label(logo, 37, 0, 66, 30, 15, "SemiBold", nil, "white"):SetText("STONKS")
-    for j, t in ipairs({{"Murloc Caviar", 18000, true, "6.2%", "INV_Misc_Fish_02"}, {"Gnomish Parts", 2200, false, "3.1%", "INV_Misc_Gear_01"}}) do
+    for j, t in ipairs({{"Murloc Caviar", 18000, true, "32% over", "INV_Misc_Fish_02"}, {"Gnomish Parts", 2200, false, "24% under", "INV_Misc_Gear_01"}}) do
         local x = 116 + (j - 1) * 246
         icon(tape, x, 5, 18, t[5])
-        words(label(tape, x + 24, 0, 0, 28, 14, "SemiBold"), function() return tint(C.white, t[1]) .. "  " .. money(t[2]) .. "  " .. moved(t[3], t[4]) end)
+        words(label(tape, x + 24, 0, 0, 28, 14, "SemiBold"), function() return tint(C.white, t[1]) .. "  " .. money(t[2]) .. "  " .. versus(t[3], t[4]) end)
     end
 
     local alert = box(f, 90, 88, 460, 72)
@@ -92,7 +92,7 @@ local function own(f)
     label(quote, 54, 9, 200, 20, 16, "SemiBold", nil, "white"):SetText("Murloc Caviar")
     label(quote, 54, 28, 220, 16, 12, "Medium", nil, "dim"):SetText("Hit your sell price  -  on Moneybags")
     label(quote, 12, 50, 100, 22, 20, "SemiBold", nil, "white"):SetText(money(fish.p))
-    words(label(quote, 100, 53, 180, 18, 13, "SemiBold"), function() return moved(true, "6.2%") .. tint(C.dim, "  since yesterday") end)
+    words(label(quote, 100, 53, 180, 18, 13, "SemiBold"), function() return versus(true, "32% over") .. tint(C.dim, " its usual price") end)
     words(label(quote, 12, 74, 290, 16, 12), function()
         return tint(C.dim, "Own ") .. "20   " .. tint(C.dim, "Paid ") .. money(fish.c) .. "   " .. tint(C.dim, "Profit ") .. gain(L.Profit(fish, 20))
     end)
