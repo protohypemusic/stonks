@@ -1,5 +1,8 @@
 # Changes
 
+## 0.6.1, December 31, 2026
+- The Buy tab now also suggests weapons, armor and quivers, but only when the risk is Safe. On past prices the riskier ones lost gold.
+
 ## 0.6.0, December 31, 2026
 - Learns from mistakes: every item has its own track record, worked out again with each price update. Items that kept losing money after a dip get a worse risk grade, or are no longer suggested.
 - Keeps score: how often Safe, Riskier and Gamble buys really paid off on your auction house in the last weeks. A grade that keeps losing is no longer suggested.

@@ -52,6 +52,7 @@ local function usual(text, from, to, enough)
 end
 
 local trade = {[0]=true, [1]=true, [3]=true, [5]=true, [7]=true, [9]=true, [15]=true}
+local gear = {[2]=true, [4]=true, [11]=true}              -- weapons, armor and quivers: only the Safe ones made gold on past prices
 -- Could this be a buy at all? A quick test, so most of the price file is never looked at closely.
 function L.Cheap(i, price)
     return price <= math.max(i.v, i.e or 0) * 0.98 * 0.95 / 1.1
@@ -103,7 +104,7 @@ function L.Study(id, i, season, now)
         i.b, i.r = floor(target * 0.95 / 1.1), floor(target)
         if normal and not card and (i.q or 0) >= (season.watched[id] and 2 or 1.5) * normal then i.fl = 1 end
         local closed = card and now >= season.sellBy and now < season.buyAgain
-        if (i.a or 0) >= 25 and (card or (i.f or 0) >= 8 and trade[i.z]) and not closed and i.v >= 100 then i.ok = 1 end
+        if (i.a or 0) >= 25 and (card or (i.f or 0) >= 8 and (trade[i.z] or gear[i.z])) and not closed and i.v >= 100 then i.ok = 1 end
         if i.p <= target * 0.95 / 1.1 * 1.5 then
             local lows, reached, n = L.List(i.L), false, 0
             for j = #lows - 7, #lows - 1 do
@@ -135,6 +136,7 @@ function L.Study(id, i, season, now)
         end
     end
     local g = not card and L.Grade(i)
+    if gear[i.z] and not card and i.ok and g ~= 1 then i.ok, i.gear = nil, 1 end
     if g and i.ok and grades[g][2] >= 60 and grades[g][1] < 0.45 then i.ok, i.off = nil, 1 end      -- this grade keeps losing here lately
     i.t = usual(i.H, 2, 15, 7)
     if card then
@@ -179,6 +181,7 @@ function L.Signal(i, owned, now)
     local reason = i.b and "Buy under " .. L.Money(i.b) or "No buy price"
     if i.fl and i.b and i.p <= i.b then return "WAIT", "Many more listed than usual, may fall further" end
     if i.bad and not i.ok and i.b and i.p <= i.b then return "WAIT", "Cheap, but it paid off only " .. i.won .. " of " .. i.won + i.lost .. " times before" end
+    if i.gear and i.b and i.p <= i.b then return "WAIT", "Cheap, but gear is only worth it when the risk is Safe" end
     if i.off and i.b and i.p <= i.b then return "WAIT", "Cheap, but buys this risky keep losing lately" end
     if L.Buy(i) then
         return "BUY", reason .. (i.r and ", relist up to " .. L.Money(i.r) or "")
