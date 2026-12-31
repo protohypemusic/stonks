@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=8, least=50000, fit=true, share=30, risk="All"}
-ns.Version = "0.7.1"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.7.2"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -552,7 +552,7 @@ local function hear(prefix, msg, channel)
 end
 
 -- The player's realm and faction are only certain once they are in the world.
-local function begin()
+local function begin(login)
     local house, set
     house, side, set = P.House(db)
     if db.version and db.version ~= ns.Version then say("Updated to " .. ns.Version .. ".") end
@@ -572,7 +572,7 @@ local function begin()
             or "No prices yet. Run the Stonks updater, then type /reload"
     end
     P.Init(db, side)
-    UI.Resume(whoami())
+    UI.Resume(whoami(), login)
     UI.House(data and P.Labels[set] .. " " .. side or nil, missing, side and not house and P.Realm() ~= "Hardcore")
     if type(Stonks_Prices) == "table" and (Stonks_Prices.tool or 0) < ns.Tool then
         say("There is a newer Stonks updater. Get it at github.com/protohypemusic/stonks")
@@ -642,7 +642,7 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
             "TRADE_SKILL_LIST_UPDATE"}) do self:RegisterEvent(name) end
     elseif event == "PLAYER_ENTERING_WORLD" and not started then
         started = true
-        begin()
+        begin(arg == true)                                  -- a real login, not a /reload
         C_Timer.After(6, function()
             ready = true
             recompute()

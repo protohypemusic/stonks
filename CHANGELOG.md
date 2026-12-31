@@ -1,5 +1,8 @@
 # Changes
 
+## 0.7.2, December 31, 2026
+- Stonks opens on the character you log in with. Pick another one and every tab shows that one, also after a /reload, until you log in again.
+
 ## 0.7.1, December 31, 2026
 - Characters with little gold get tips again. The smallest profit to show shrinks by itself when a character can't reach it: 5g needs about 100g.
 - The Buy tab says so when nothing is worth buying with that character's gold.

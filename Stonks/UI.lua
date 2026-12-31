@@ -545,7 +545,7 @@ local function requote(fresh)
             end
         end
     end
-    showQuote(keep or shown[1] or lists[1][1] or lists[3][1])
+    showQuote(keep or shown[1] or db.who == "" and lists[1][1] or lists[3][1])
 end
 local function open(tab,id)
     if tab ~= selected then menu:Hide() end
@@ -560,9 +560,10 @@ end
 function UI.Toggle()
     if window:IsShown() then window:Hide() else open() end
 end
--- Choose whose items the portfolio shows.
+-- Choose the character to look at. The Portfolio, Buy and Earn tabs share the choice.
 local function choose(who)
-    if selected == 1 then db.who = who else buyer = who end
+    db.who = who
+    buyer = who ~= "" and who or me
     offset = 0
     menu:Hide()
     arrange()
@@ -1298,9 +1299,9 @@ function UI.Age(ts,t)
     age:SetText(message .. (L.Stale(ts,t) and tint(C.amber,"    Type /reload for newer prices") or ""))
 end
 -- Picks up alerts that a /reload cut off before they were shown, but not those of another realm or another purse.
-function UI.Resume(player)
+function UI.Resume(player,login)
     whose = player
-    if db.me ~= player and db.who ~= "" then db.who = player end    -- show whoever just logged in, unless "All characters" was picked
+    if player and (login or db.me ~= player) then db.who = player end   -- open on whoever just logged in; a /reload keeps what was picked
     db.me = player
     for _,t in ipairs(db.queue) do
         if t.t and not t.shown and now()-t.t < 1800 and t.h == db.house and (t.sig ~= "BUY" or t.who == player) then queue[#queue+1] = t end
@@ -1321,6 +1322,9 @@ end
 function UI.Update(newLists,ticker,sums,player,people2)
     UI.status = nil
     lists, totals, people, profiles, traders = newLists, sums, {}, people2, {}
+    for _,who in ipairs({player or "",db.who}) do           -- with nothing worth listing it is still that character's page, not everyone's
+        if who ~= "" and profiles[who] and not sums[who] then sums[who] = {value=0,paid=0,profit=0} end
+    end
     for who in pairs(sums) do people[#people+1] = who end
     table.sort(people,function(a,b)                         -- everyone, then who you are playing, then the richest
         if (a == "") ~= (b == "") then return a == "" end
@@ -1334,7 +1338,8 @@ function UI.Update(newLists,ticker,sums,player,people2)
         if profiles[a].g ~= profiles[b].g then return profiles[a].g > profiles[b].g end
         return a < b
     end)
-    if me ~= player or not profiles[buyer] then me, buyer = player, player end
+    me = player
+    buyer = db.who ~= "" and profiles[db.who] and profiles[db.who].g and db.who or player
     populate(ticker)
     if window:IsShown() then                                -- a closed window catches up when it opens
         arrange()
