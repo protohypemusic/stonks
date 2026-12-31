@@ -190,6 +190,7 @@ function P.Inbox(player)
         end
     end
     db.mail[player] = waiting
+    P.Opened(player, "mail")
     local used, added = {}, false
     for _, w in ipairs(wins) do
         local known
@@ -212,6 +213,46 @@ function P.Inbox(player)
 end
 
 -- The recipes this character knows, read while their own profession window is open.
+-- What this character still has to open once: the bank, the mailbox and each crafting profession. Nil when all is done.
+function P.Opened(player, what)
+    if not player then return end
+    if type(db.opened[player]) ~= "table" then db.opened[player] = {} end
+    db.opened[player][what] = true
+end
+local crafts
+function P.Todo(player)
+    if not player then return nil end
+    local seen = type(db.opened[player]) == "table" and db.opened[player] or {}
+    local list = {{"Open your bank", seen.bank or db.bankbound[player] ~= nil}, {"Open your mailbox", seen.mail or db.mail[player] ~= nil}}
+    if GetProfessions and GetProfessionInfo and C_TradeSkillUI and C_TradeSkillUI.GetBaseProfessionInfo then
+        local known, odd, mine, left, any = {}, false, {}, nil, false
+        if not crafts then                                  -- gathering and fishing have no recipes to read
+            crafts = {}
+            for _, fact in pairs(ns.Facts.craft) do crafts[tonumber(fact:match("^%d+"))] = true end
+            for _, line in ipairs({182, 356, 393}) do crafts[line] = nil end      -- herbalism, fishing, skinning
+        end
+        for id in pairs(type(db.recipes[player]) == "table" and db.recipes[player] or {}) do
+            local fact = ns.Facts.craft[id]
+            if fact then known[tonumber(fact:match("^%d+"))] = true end
+        end
+        local all = {GetProfessions()}
+        for j = 1, 6 do
+            local name, _, _, _, _, _, line = nil, nil, nil, nil, nil, nil, nil
+            if all[j] then name, _, _, _, _, _, line = GetProfessionInfo(all[j]) end
+            if name and line then
+                mine[line] = true
+                if crafts[line] then
+                    any = true
+                    if not known[line] and not seen[line] then left = left or name end
+                end
+            end
+        end
+        for what in pairs(seen) do odd = odd or type(what) == "number" and crafts[what] and not mine[what] end
+        if any then list[3] = {left and not odd and "Open " .. left or "Professions", not left or odd} end      -- odd: the game numbers them another way, so don't keep asking
+    end
+    for _, item in ipairs(list) do if not item[2] then return list end end
+    return nil
+end
 function P.Recipes(player)
     local T = C_TradeSkillUI
     if not player or not T or not T.GetAllRecipeIDs or not T.GetRecipeInfo or not T.GetBaseProfessionInfo then return false end
@@ -219,6 +260,7 @@ function P.Recipes(player)
         or T.IsNPCCrafting and T.IsNPCCrafting() then return false end
     local base = T.GetBaseProfessionInfo()
     local line = base and base.professionID
+    if line then P.Opened(player, line) end
     local ids = T.GetAllRecipeIDs()
     if not line or type(ids) ~= "table" or #ids == 0 then return false end
     local mine = type(db.recipes[player]) == "table" and db.recipes[player] or {}

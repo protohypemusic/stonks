@@ -61,10 +61,10 @@ local function hello(f)
     small:SetSize(30, 30)
     small:SetPoint("LEFT")
     label(logo, 37, 0, 66, 30, 15, "SemiBold", nil, "white"):SetText("STONKS")
-    for j, t in ipairs({{"Murloc Caviar", 18000, true, "6.2%", "INV_Misc_Fish_02"}, {"Gnomish Spare Parts", 2200, false, "3.1%", "INV_Misc_Gear_01"}}) do
+    for j, t in ipairs({{"Murloc Caviar", 18000, true, "6.2%", "INV_Misc_Fish_02"}, {"Gnomish Parts", 2200, false, "3.1%", "INV_Misc_Gear_01"}}) do
         local x = 116 + (j - 1) * 246
         icon(tape, x, 5, 18, t[5])
-        words(label(tape, x + 24, 0, 220, 28, 14, "SemiBold"), function() return tint(C.white, t[1]) .. "  " .. money(t[2]) .. "  " .. moved(t[3], t[4]) end)
+        words(label(tape, x + 24, 0, 0, 28, 14, "SemiBold"), function() return tint(C.white, t[1]) .. "  " .. money(t[2]) .. "  " .. moved(t[3], t[4]) end)
     end
 
     local alert = box(f, 90, 88, 460, 72)
@@ -166,7 +166,7 @@ local steps = {
     {own, "See what you own", "The Portfolio adds up your items on all your characters, with what they're worth and your profit. Click an item for its price chart. A small \"bank\" by the name means it isn't in your bags."},
     {buy, "Find something to buy", "A green BUY sells well under its usual price. Buy it, then list it again for more. Shop in a big city: Booty Bay and the other neutral auction houses have their own prices."},
     {earn, "Short on gold? Start with Earn", "The Earn tab lists ways to make gold with your level and skills, and many of them are free to start. Click a line to see where to go."},
-    {setup, "Last step: open these three", "Do it once on each character, so Stonks knows what you have. New prices and versions arrive by themselves: type /reload to load them. The ? in the Stonks window shows this tour again."}
+    {setup, "Last step: open these three", "Do it once on each character, so Stonks knows what you have. A checklist under the window shows what is left. New prices and versions arrive by themselves: type /reload to load them."}
 }
 
 local function show(n)
@@ -177,7 +177,7 @@ local function show(n)
             s[1](pictures[j])
         end
         if pictures[j] then pictures[j]:SetShown(j == step) end
-        dots[j].on:SetShown(j == step)
+        dots[j].on:SetShown(j <= step)
     end
     tour.title:SetText(steps[step][2])
     tour.text:SetText(steps[step][3])
@@ -199,7 +199,7 @@ local function build()
     fill(tour, "navy")
     fill(box(tour, 0, 0, WIDE, STAGE), "panel")
     fill(box(tour, 0, STAGE, WIDE, 2), "accent")
-    label(tour, LEFT + 122, HIGH - 43, 220, 22, 11, "Medium", nil, "dim"):SetText("The items and prices shown are made up")
+    label(tour, LEFT + 122, HIGH - 43, 220, 22, 11, "Medium", nil, "dim"):SetText("Made-up items and prices")
     tour.title = label(tour, LEFT, STAGE + 18, INNER, 28, 22, "SemiBold", nil, "white")
     tour.text = label(tour, LEFT, STAGE + 50, INNER, 60, 14)
     tour.text:SetWordWrap(true)
@@ -223,8 +223,9 @@ local function build()
     end)
     for j in ipairs(steps) do
         local b = box(tour, LEFT + (j - 1) * 22 - 6, HIGH - 43, 22, 22, "Button")
-        fill(box(b, 6, 6, 10, 10), "rest")
-        b.on = fill(box(b, 6, 6, 10, 10), "white")
+        local dot = box(b, 6, 6, 10, 10)
+        fill(dot, "rest")
+        b.on = fill(dot, "green", 1, "ARTWORK")             -- one frame, two layers: frames side by side have no fixed order
         b.step = j
         glow(b, 0.15)
         b:SetScript("OnClick", function() show(j) end)

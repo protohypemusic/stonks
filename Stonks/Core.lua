@@ -4,6 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=8, minbuy=20000, fit=true, share=30, risk="All"}
+ns.Version = "0.5.1"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -369,6 +370,7 @@ local function listings()
 end
 
 ns.Recompute = recompute
+local function chores() UI.Todo(P.Todo(whoami()), L.First(whoami() or "")) end
 function Stonks_Toggle()
     if db then UI.Toggle() end
 end
@@ -384,13 +386,49 @@ local function shelve(house)
     db.shelf = house
 end
 
+-- An addon can't look online for a new version, but guildmates may already have it. So Stonks tells the guild's other Stonks its version
+-- number, and nothing else. Everyone's updater looks every two hours, so wait that long before saying a /reload will bring it in.
+local PREFIX, loaded, spoke, reply = "Stonks", 0, 0, nil
+local function number(v)
+    local a, b, c = tostring(v):match("^(%d%d?)%.(%d%d?)%.(%d%d?)$")
+    return a and a * 10000 + b * 100 + c
+end
+local function speak()
+    reply = nil
+    if not (IsInGuild and IsInGuild() and C_ChatInfo and C_ChatInfo.SendAddonMessage) or now() - spoke < 600 then return end
+    spoke = now()
+    pcall(C_ChatInfo.SendAddonMessage, PREFIX, ns.Version, "GUILD")
+end
+local function newer()
+    local new = db.newer
+    if type(new) ~= "table" or type(new.t) ~= "number" or (number(new.v) or 0) <= number(ns.Version) or now() - new.t > 604800 then
+        db.newer = nil                                      -- have it, or it was never real
+        return UI.Newer(nil)
+    end
+    if not new.tried and (now() < new.t + 8100 or now() < loaded + 900) then return end
+    if InCombatLockdown() then return end                   -- asked again within five minutes
+    local state = new.tried and "stuck" or "ready"
+    UI.Newer(new.v, state, new.told ~= state)
+    new.told = state
+end
+local function hear(prefix, msg, channel)
+    if prefix ~= PREFIX or channel ~= "GUILD" then return end
+    local theirs, mine = number(msg), number(ns.Version)
+    if not theirs then return end
+    if theirs < mine then                                   -- one answer is enough, so wait a moment for someone else's
+        if not reply then reply = C_Timer.NewTimer(math.random(2, 15), speak) end
+        return
+    end
+    if reply then reply:Cancel() reply = nil end
+    if theirs > mine and theirs > (type(db.newer) == "table" and number(db.newer.v) or 0) then db.newer = {v=msg, t=now()} end
+end
+
 -- The player's realm and faction are only certain once they are in the world.
 local function begin()
     local house, set
     house, side, set = P.House(db)
-    local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addon, "Version")
-    if version and db.version and db.version ~= version then say("Updated to " .. version .. ".") end
-    db.version = version
+    if db.version and db.version ~= ns.Version then say("Updated to " .. ns.Version .. ".") end
+    db.version = ns.Version
     db.house = house
     if house then
         db.want[house] = now()                              -- the updater reads this to know which prices to fetch
@@ -421,6 +459,8 @@ local function slash(msg)
         say(cmd .. (db[cmd] and " on" or " off"))
     elseif cmd == "settings" or cmd == "config" or cmd == "options" then UI.Options()
     elseif cmd == "tour" then UI.Tour()
+    elseif cmd == "version" then say("You have version " .. ns.Version .. ".")
+    elseif cmd == "notice" then UI.Newer("9.9.9", "ready", true)      -- to see what the message looks like
     elseif cmd == "reset" then UI.Reset()
     elseif cmd == "realm" then
         if not ({pvp=1, pve=1, rp=1, rppvp=1})[arg:lower()] then return say("/stonks realm pvp, pve, rp or rppvp") end
@@ -438,19 +478,19 @@ local function slash(msg)
         say(i.n .. (cmd == "add" and " added to your list." or " removed from your list. Built-in items stay visible."))
         recompute()
     else
-        say("/stonks or /bbx, then: tour | settings | ticker | sound | alerts | reset | help")
+        say("/stonks or /bbx, then: tour | settings | ticker | sound | alerts | version | reset | help")
         say("/stonks add <item link or ID> or /stonks remove <item link or ID>")
     end
 end
 
 events:RegisterEvent("ADDON_LOADED")
-events:SetScript("OnEvent", function(self, event, arg)
+events:SetScript("OnEvent", function(self, event, arg, msg, channel)
     if event == "ADDON_LOADED" then
         if arg ~= addon then return end
         self:UnregisterEvent(event)
         db = type(StonksDB) == "table" and StonksDB or {}
         StonksDB = db
-        for k,v in pairs({watch={},mine={},last={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={}}) do
+        for k,v in pairs({watch={},mine={},last={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={},opened={}}) do
             if type(db[k]) ~= type(v) then db[k] = v end
         end
         for k,v in pairs(ns.Defaults) do
@@ -476,13 +516,23 @@ events:SetScript("OnEvent", function(self, event, arg)
         C_Timer.After(6, function()
             ready = true
             recompute()
+            chores()
             UI.Welcome()
-            C_Timer.NewTicker(300, age)
+            C_Timer.NewTicker(300, function() age() newer() chores() end)
+            loaded = now()
+            newer()
+            if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix and pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX) then
+                self:RegisterEvent("CHAT_MSG_ADDON")
+                speak()
+            end
         end)
     elseif event == "BAG_UPDATE_DELAYED" or event == "PLAYER_MONEY" or event == "PLAYER_EQUIPMENT_CHANGED"
         or event == "PLAYER_LEVEL_UP" then debounce("bags", 1)
+    elseif event == "CHAT_MSG_ADDON" then pcall(hear, arg, msg, channel)
     elseif event == "BANKFRAME_OPENED" then
         atBank = true
+        P.Opened(whoami(), "bank")
+        chores()
         debounce("bags", 1)
     elseif event == "BANKFRAME_CLOSED" then atBank = false
     elseif event == "PLAYER_REGEN_ENABLED" then
@@ -491,12 +541,17 @@ events:SetScript("OnEvent", function(self, event, arg)
     elseif event == "PLAYER_REGEN_DISABLED" then UI.Combat(true)
     elseif event == "OWNED_AUCTIONS_UPDATED" then listings()
     elseif event == "MAIL_INBOX_UPDATE" then
-        if P.Inbox(whoami()) then debounce("mail", 0.5) end
+        if P.Inbox(whoami()) then
+            debounce("mail", 0.5)
+            chores()
+        end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then
         if skills then skills:Cancel() end                  -- the list settles a moment after the window opens
         skills = C_Timer.NewTimer(1, function()
             skills = nil
-            if not InCombatLockdown() and P.Recipes(whoami()) then debounce("recipes", 0.5) end
+            if InCombatLockdown() then return end
+            if P.Recipes(whoami()) then debounce("recipes", 0.5) end
+            chores()
         end)
     elseif event == "AUCTION_HOUSE_CLOSED" then neutral = false
     elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then browse(false)

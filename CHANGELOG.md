@@ -1,5 +1,10 @@
 # Changes
 
+## 0.5.1, December 31, 2026
+- "New version out!" with a Reload button, when a guildmate already has a newer Stonks.
+- A checklist under the window shows what each character still has to open once: bank, mailbox and professions.
+- Fixed: the dots in the walkthrough did not light up, and some text was cut off.
+
 ## 0.5.0, December 31, 2026
 - A short walkthrough the first time you play with Stonks. See it again with the ? in the window or `/stonks tour`.
 

@@ -41,6 +41,8 @@ An addon can't go online, so a small script does it: [`updater/stonks.ps1`](upda
 - It reads one of your saved files, `Stonks.lua`, to see which realm type and faction you play. **Your characters, gold and items never leave your computer.**
 - It downloads prices from Umbral Market and new addon versions from this page. It never updates itself; the addon tells you if you need a newer one.
 
+In the game, Stonks tells the Stonks of your guildmates its version number, so you hear about new versions. It shares nothing else.
+
 To stop it, run **Uninstall Stonks updater** from the setup folder.
 
 ## Commands

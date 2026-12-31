@@ -8,7 +8,7 @@ local tabs, rows, pool, bars, lists = {}, {}, {}, {}, {{},{},{},{}}
 local totals, people, profiles, traders = {}, {}, {}, {}
 local wide, me, buyer, tape = {}, nil, nil, {}
 local selected, offset, distance, span, picked = 1, 0, 0, 0, nil
-local queue, timer, combat, whose, realms = {}, nil, false, nil, nil
+local queue, timer, combat, whose, realms, notice, todo = {}, nil, false, nil, nil, nil, nil
 local now = GetServerTime or time
 
 -- Colors by name. A skin swaps the ones that set the mood; green, red and amber always mean the same thing.
@@ -297,7 +297,7 @@ end
 local titles = {"Portfolio","Buy","Watchlist","Earn"}
 local columns = {
     {{"Signal",60},{"Item",200},{"Held by",98,true},{"Qty",42},{"Cheapest",90},{"Change",80},{"Profit",98}},
-    {{"Signal",60},{"Item",182},{"Risk",92,true},{"Cheapest",84},{"How many",74},{"Costs",84},{"Could make",92}},
+    {{"Signal",60},{"Item",182},{"Risk",100,true},{"Cheapest",82},{"How many",68},{"Costs",84},{"Could make",92}},
     {{"Signal",60},{"Item",290},{"Cheapest",112},{"Change",96},{"Typical",110}},
     {{"Way",60},{"Item",206},{"Cheapest",84},{"Sells a day",84},{"How many",74},{"Costs",68},{"Could make",92}}
 }
@@ -689,6 +689,25 @@ local function buildWindow()
     footer = stretch(box(window,0,0,W,26),0)
     back(fill(footer,"panel"))
     label(footer,14,0,W-28,26,11,"Medium",nil,"dim"):SetText("Data by Umbral Market - umbralmarket.com/forever")
+    footer.new = right(box(footer,0,0,236,20,"Button"),footer,30,3)
+    footer.new.bg = fill(footer.new,"accent")
+    glow(footer.new,0.2)
+    footer.new.text = label(footer.new,0,0,236,20,12,"SemiBold","CENTER","white")
+    footer.new:SetScript("OnClick",function() UI.Reload() end)
+    footer.new:Hide()
+    todo = stretch(box(window,0,0,W,32),0)                 -- hangs under the window until this character is set up
+    todo:ClearAllPoints()
+    todo:SetPoint("TOPLEFT",window,"BOTTOMLEFT",0,-3)
+    fill(todo,"pop")
+    fill(box(todo,0,0,3,32),"amber")
+    todo.title = label(todo,14,0,140,32,13,"SemiBold",nil,"amber")
+    for j=1,3 do
+        local x = 160 + (j-1)*178
+        local tick = box(todo,x,10,12,12)
+        fill(tick,"navy")
+        todo[j] = {box=tick,on=fill(tick,"green",1,"ARTWORK"),text=label(todo,x+20,0,154,32,13,"SemiBold")}
+    end
+    todo:Hide()
     local grip = right(box(footer,0,0,18,18,"Button"),footer,3,5)
     for j=1,3 do                                            -- three steps in the corner: drag to resize
         local line = grip:CreateTexture(nil,"ARTWORK")
@@ -929,6 +948,7 @@ function UI.Batch(ids, lookup)
 end
 function UI.Combat(active)
     combat = active
+    if notice and active then notice:Hide() end            -- the button at the bottom of the window stays
     if active then stopToast() return end
     advance()
     if not whose then return end                            -- still logging in
@@ -1269,6 +1289,77 @@ function UI.Update(newLists,ticker,sums,player,people2)
         end
     end
 end
+function UI.Todo(list,name)
+    todo:SetShown(list ~= nil)
+    window:SetClampRectInsets(0,0,0,list and -35 or 0)      -- keeps it on the screen too
+    if not list then return end
+    todo.title:SetText("Set up " .. name)
+    for j=1,3 do
+        local item, t = list[j], todo[j]
+        t.box:SetShown(item ~= nil)
+        t.text:SetShown(item ~= nil)
+        if item then
+            t.on:SetShown(item[2])
+            t.text:SetText(tint(item[2] and C.dim or C.white,item[1]))
+        end
+    end
+end
+-- A newer version is out. "ready": a /reload loads it. "stuck": that was tried, so it has to wait until WoW is closed.
+function UI.Reload()
+    if type(db.newer) == "table" then
+        if db.newer.tried then return end
+        db.newer.tried = true
+    end
+    ReloadUI()
+end
+local function buildNotice()
+    notice = box(UIParent,0,0,460,92,"Frame","StonksNotice")
+    notice:Hide()
+    notice:ClearAllPoints()
+    notice:SetPoint("TOP",UIParent,"TOP",0,-140)
+    notice:SetFrameStrata("FULLSCREEN_DIALOG")
+    notice:EnableMouse(true)
+    shade(notice,"pop","panel")
+    fill(box(notice,0,0,460,2),"green")
+    local guy = notice:CreateTexture(nil,"ARTWORK")
+    guy:SetTexture(MEDIA .. "guy")
+    guy:SetSize(90,90)
+    guy:SetPoint("BOTTOMLEFT")
+    notice.title = label(notice,104,9,346,22,16,"SemiBold",nil,"white")
+    notice.text = label(notice,104,31,346,18,12)
+    local function button(x,w,text,color,onClick)
+        local b = box(notice,x,57,w,26,"Button")
+        fill(b,color)
+        glow(b,0.2)
+        b.text = label(b,0,0,w,26,13,"SemiBold","CENTER","white")
+        b.text:SetText(text)
+        b:SetScript("OnClick",onClick)
+        return b
+    end
+    notice.reload = button(104,110,"Reload","accent",function() UI.Reload() end)
+    notice.later = button(222,80,"Later","rest",function() notice:Hide() end)
+end
+function UI.Newer(version,state,announce)
+    footer.new:SetShown(version ~= nil)
+    if not version then
+        if notice then notice:Hide() end
+        return
+    end
+    local ready = state == "ready"
+    footer.new.text:SetText(ready and "New version out! Click to reload" or "Close WoW to get version " .. version)
+    footer.new.bg:SetVertexColor(rgb(ready and C.accent or C.rest))
+    if not announce then return end
+    if not notice then buildNotice() end
+    notice:SetScale(db.scale/100)
+    notice.title:SetText(ready and "New version out!" or "Stonks " .. version .. " is waiting")
+    notice.text:SetText(ready and "Stonks " .. version .. " is ready. Reloading takes a few seconds." or "Close WoW for 10 minutes and it installs by itself.")
+    notice.reload:SetShown(ready)
+    notice.later:ClearAllPoints()
+    notice.later:SetPoint("TOPLEFT",ready and 222 or 104,-57)
+    notice.later.text:SetText(ready and "Later" or "OK")
+    notice:Show()
+end
+
 -- What the walkthrough in Tour.lua draws with.
 UI.Kit = {C=C, media=MEDIA, box=box, label=label, fill=fill, shade=shade, glow=glow, gradient=gradient, badge=badge, setBadge=setBadge,
     paintWith=paintWith, tint=tint, money=money, gain=gain, arrow=arrow, rgb=rgb, Settings=function() return db end}
