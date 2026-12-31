@@ -1,5 +1,9 @@
 # Changes
 
+## 0.6.2, December 31, 2026
+- Checked against almost 700 real auctions: things that rarely sell are no longer suggested, however cheap they look. The suggested relist prices matched what buyers really paid.
+- The Earn tab tells leatherworkers about Refined Deeprock Salt, one every 3 days with a Salt Shaker.
+
 ## 0.6.1, December 31, 2026
 - The Buy tab now also suggests weapons, armor and quivers, but only when the risk is Safe. On past prices the riskier ones lost gold.
 

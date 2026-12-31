@@ -92,6 +92,9 @@ function L.Better(a, b)
     if x ~= y then return x > y end
     return a.id < b.id
 end
+-- Does it really sell? In almost 700 real auctions, items with a sale rate of 25 to 40% sold only 4 times in 10, 40 to 60% 7 times, and
+-- above that 9 times. A price that bounces back is worth nothing when nobody buys, so 40 is the least.
+local SELLS = 40
 -- Works out what to pay, what to ask, how many, and the risk. Tested on past prices of one auction house (US PvP, Horde).
 function L.Study(id, i, season, now)
     local card, faire = season.cards[id], season.faire[id]
@@ -104,7 +107,7 @@ function L.Study(id, i, season, now)
         i.b, i.r = floor(target * 0.95 / 1.1), floor(target)
         if normal and not card and (i.q or 0) >= (season.watched[id] and 2 or 1.5) * normal then i.fl = 1 end
         local closed = card and now >= season.sellBy and now < season.buyAgain
-        if (i.a or 0) >= 25 and (card or (i.f or 0) >= 8 and (trade[i.z] or gear[i.z])) and not closed and i.v >= 100 then i.ok = 1 end
+        if (i.a or 0) >= (card and 25 or SELLS) and (card or (i.f or 0) >= 8 and (trade[i.z] or gear[i.z])) and not closed and i.v >= 100 then i.ok = 1 end
         if i.p <= target * 0.95 / 1.1 * 1.5 then
             local lows, reached, n = L.List(i.L), false, 0
             for j = #lows - 7, #lows - 1 do
@@ -181,6 +184,7 @@ function L.Signal(i, owned, now)
     local reason = i.b and "Buy under " .. L.Money(i.b) or "No buy price"
     if i.fl and i.b and i.p <= i.b then return "WAIT", "Many more listed than usual, may fall further" end
     if i.bad and not i.ok and i.b and i.p <= i.b then return "WAIT", "Cheap, but it paid off only " .. i.won .. " of " .. i.won + i.lost .. " times before" end
+    if not i.ok and i.k ~= "card" and (i.a or 0) < SELLS and i.b and i.p <= i.b then return "WAIT", "Cheap, but these rarely sell" end
     if i.gear and i.b and i.p <= i.b then return "WAIT", "Cheap, but gear is only worth it when the risk is Safe" end
     if i.off and i.b and i.p <= i.b then return "WAIT", "Cheap, but buys this risky keep losing lately" end
     if L.Buy(i) then
@@ -251,6 +255,7 @@ function L.Risk(i)
     if i.zh == 1 then why[2] = "rarely reached the relist price this week" end
     if i.p >= 4000 then why[#why + 1] = "costs 40s or more" end
     if i.bad then why[#why + 1] = "it paid off only " .. i.won .. " of the last " .. i.won + i.lost .. " times it got this cheap" end
+    if (i.a or 0) >= 60 then why[#why + 1] = "most auctions of it sell" end
     return tag, "Buys like this made money " .. odds(g) .. ": " .. table.concat(why, ", "), points
 end
 -- Does this fit the risk the player wants? wanted is "All", "No gambles" or "Safe only".
@@ -345,7 +350,7 @@ function L.Earn(d, quote, p, share, zone, recipes)
     end
     for product, spells in pairs(known) do
         local i, top = quote(product), nil
-        for spell, made in pairs(i and (i.f or 0) >= 3 and (i.a or 0) >= 25 and spells or {}) do
+        for spell, made in pairs(i and (i.f or 0) >= 3 and (i.a or 0) >= SELLS and spells or {}) do
             local sum, names = 0, {}
             for reagent, count in d.craft[spell]:match("[^:]*$"):gmatch("(%d+) (%d+)") do
                 local each, how = cost(d, quote, known, tonumber(reagent), 0)
@@ -360,6 +365,10 @@ function L.Earn(d, quote, p, share, zone, recipes)
             end
         end
         if top then add("CRAFT", product, "From " .. top[3], 10, top[1], top[2]) end
+    end
+    local salt, raw = quote(15409), quote(8150)             -- not in the profession window: a leatherworker's tool with a three day cooldown
+    if salt and raw and p.k and (p.k[165] or 0) >= 250 then
+        add("CRAFT", 15409, "Use a Salt Shaker on 1 Deeprock Salt, once every 3 days", 1, math.min(net(salt), L.Sure(salt) * 0.95) - raw.p, raw.p)
     end
     for _, g in ipairs(d.vend) do                            -- item, price, vendor, map, limited, level of the area, side
         local i = g[7] == (horde and "H" or "A") and quote(g[1]) or nil

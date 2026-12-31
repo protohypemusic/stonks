@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=8, minbuy=20000, fit=true, share=30, risk="All"}
-ns.Version = "0.6.1"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.6.2"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -149,7 +149,7 @@ local function movers()
     local all = {}
     market = {of=data, over={}, rest={}}
     for id, i in pairs(data.items) do
-        if (i.f or 0) >= 20 and i.v >= 500 and (i.a or 0) >= 25 and i.H and not Season.cards[id] then
+        if (i.f or 0) >= 20 and i.v >= 500 and (i.a or 0) >= 40 and i.H and not Season.cards[id] then
             local x = L.Versus(quote(id))
             if x then all[#all + 1] = {id=id, gold=i.f * i.v, over=x, under=-x} end
         end

@@ -32,6 +32,8 @@ Prices are for the big city auction houses. The neutral ones, such as Booty Bay,
 
 The rules were tested on seven weeks of past prices from one auction house (US PvP, Horde). In weeks that were not used to choose the rules, buys tagged **Safe** made money 82% of the time, **Riskier** 62% and **Gamble** 51%. On US PvP Alliance, which was not used to choose them either, Safe won 81%. Other auction houses may behave differently, and nothing is certain. Don't bet gold you need.
 
+The rules were also checked against almost 700 real auctions. The relist prices matched what buyers paid, and things with a low sale rate mostly came back unsold, so those are not suggested.
+
 Stonks also keeps a record of each item: how often it bounced back after getting cheap. The updater works it out again from the last seven weeks with every price update. Items that mostly lost money get a worse grade, because in the test they kept losing. A good record does not raise the grade, because that did not help.
 
 ## What the updater does
