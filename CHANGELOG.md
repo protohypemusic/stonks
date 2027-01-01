@@ -1,5 +1,10 @@
 # Changes
 
+## 0.8.5, January 1, 2027
+- When something you listed sells, you hear a bonk and see what sold. What sold while you were offline is told when you open your mailbox. You can switch it off under Alerts in the settings, and press Bonk there to hear it.
+- Anything you have up on the auction house leaves the ticker, and comes back if it doesn't sell. Stonks now looks up your listings by itself when you open the auction house.
+- New alerts: a floating card with the item, the gold in big numbers and a color for what it is about. They find a free spot next to the Stonks window instead of covering it.
+
 ## 0.8.4, January 1, 2027
 - The auction house scan looks at 15 more items: every Warlords and Beasts card, plus Underworld Band and Myrmidon's Signet. You still only hear about them when one is at least 25% under its usual price and makes enough. The rings sell slowly, so Stonks calls them a gamble and never suggests more than one.
 - Gear you are wearing that is bound to you is gone from your portfolio. You can't sell it, so it isn't worth gold.

@@ -125,7 +125,7 @@ local function badge(parent,x,y,w,h,size)
     return f
 end
 local function setBadge(f,sig)
-    local hot = sig == "BUY" and C.green or sig == "SELL" and C.red
+    local hot = (sig == "BUY" or sig == "SOLD") and C.green or sig == "SELL" and C.red
     f.bg:SetVertexColor(rgb(hot or sig == "LISTED" and C.accent or C.rest))
     f.text:SetTextColor(rgb(hot and C.ink or C.text))
     f.text:SetText(sig)
@@ -157,7 +157,7 @@ local function drag(handle, f, key)
         f:StopMovingOrSizing()
         f.moving = false
         save(f,key)
-        if key == "ticker" then UI.Anchor() end
+        if key ~= "toast" then UI.Anchor() end
     end)
 end
 local function panel(f,key)
@@ -641,7 +641,7 @@ local function remember(a)
     local first = a.reason:match("^[^\n]*")
     for j = #db.news,1,-1 do
         local n = db.news[j]
-        if type(n) ~= "table" or type(n.title) ~= "string" or type(n.reason) ~= "string" or n.h == a.h and n.sig == a.sig and n.id == a.id and (not a.id or n.title == a.title) then table.remove(db.news,j) end
+        if type(n) ~= "table" or type(n.title) ~= "string" or type(n.reason) ~= "string" or a.sig ~= "SOLD" and n.h == a.h and n.sig == a.sig and n.id == a.id and (not a.id or n.title == a.title) then table.remove(db.news,j) end
     end
     local n = {sig=a.sig,id=a.id,title=a.title,reason=first,tab=a.tab,live=a.live,t=a.t,h=a.h}
     table.insert(db.news,1,n)
@@ -814,7 +814,7 @@ local function buildWindow()
     label(close,0,0,22,22,13,"SemiBold","CENTER","white"):SetText("X")
     glow(close,0.2)
     close:SetScript("OnClick",function() window:Hide() end)
-    window:SetScript("OnHide",function() menu:Hide() end)
+    window:SetScript("OnHide",function() menu:Hide() UI.Anchor() end)
     local wheel = right(box(head,0,0,22,22,"Button"),head,40,12)
     fill(wheel,"ink",0.8)
     glow(wheel,0.2)
@@ -961,6 +961,7 @@ local function buildWindow()
     grip:SetScript("OnMouseUp",function()
         grip:SetScript("OnUpdate",nil)
         save(window,"window")
+        UI.Anchor()
         if options then options.refresh() end
     end)
     grip:SetScript("OnHide",function() grip:SetScript("OnUpdate",nil) end)
@@ -970,7 +971,7 @@ local function buildWindow()
     fade:SetFromAlpha(0)
     fade:SetToAlpha(1)
     fade:SetDuration(0.15)
-    window:SetScript("OnShow",function() window.fade:Play() end)
+    window:SetScript("OnShow",function() window.fade:Play() UI.Anchor() end)
 end
 
 -- Fit everything to the chosen width and number of rows.
@@ -1097,26 +1098,108 @@ local function populate(all)
     clip.status:SetText(UI.status or #tape > 0 and "Nothing to show right now. Right-click for settings." or "No watched items. Use /stonks add <item ID>.")
 end
 
--- Alerts hang under the ticker, and while the auction house is open the scan bar stands between them.
+-- What lifts a pop-up off everything behind it: a soft shadow, a bright hairline around it and a dark face.
+local function lift(f,name)
+    f.lift = {}
+    for j,e in ipairs({16,12,8,5,2}) do
+        local tex = f:CreateTexture(nil,"BACKGROUND")
+        tex:SetDrawLayer("BACKGROUND",j-8)
+        tex:SetTexture(WHITE)
+        tex:SetVertexColor(0,0,0,0.05+j*0.03)
+        tex:SetPoint("TOPLEFT",-e,e-5)
+        f.lift[j] = {tex,e}
+    end
+    f.edge = f:CreateTexture(nil,"BACKGROUND")
+    f.edge:SetDrawLayer("BACKGROUND",-2)
+    f.edge:SetTexture(WHITE)
+    f.edge:SetAllPoints()
+    f.face = f:CreateTexture(nil,"BACKGROUND")
+    f.face:SetDrawLayer("BACKGROUND",-1)
+    f.face:SetTexture(WHITE)
+    f.face:SetPoint("TOPLEFT",1,-1)
+    f.hue = name
+    paintWith(function()
+        gradient(f.face,C.row,C.navy)
+        f.edge:SetVertexColor(rgb(C[f.hue]))
+    end)
+end
+local function fit(f,w,h)
+    f:SetSize(w,h)
+    f.face:SetSize(w-2,h-2)
+    for _,s in ipairs(f.lift) do s[1]:SetSize(w+2*s[2],h+2*s[2]) end
+end
+-- Where a frame is on the screen: left, bottom, right, top, in UIParent's measure.
+local function spot(f)
+    if not f or not f:IsVisible() or not f:GetLeft() or not f:GetTop() then return end
+    local k = f:GetEffectiveScale()/UIParent:GetEffectiveScale()
+    return f:GetLeft()*k, f:GetBottom()*k, f:GetRight()*k, f:GetTop()*k
+end
+-- Moves a pop-up that would cover Stonks to the nearest free place: beside the window, above or below it, or else a corner of the screen.
+local function dodge(f)
+    if f.moving then return end
+    local l, b, r, t = spot(f)
+    if not l then return end
+    local sw, sh, w, h = UIParent:GetWidth(), UIParent:GetHeight(), r-l, t-b
+    local solid = {}
+    for _,o in ipairs({window,options,todo,bar,beacon,toast,notice}) do
+        if o and o ~= f then
+            local a = {spot(o)}
+            if a[1] then solid[#solid+1] = a end
+        end
+    end
+    local function covers(x,y)                              -- how much of something else it would hide with its top left corner here
+        local sum = 0
+        for _,a in ipairs(solid) do
+            sum = sum + math.max(0,math.min(x+w,a[3])-math.max(x,a[1])) * math.max(0,math.min(y,a[4])-math.max(y-h,a[2]))
+        end
+        return sum
+    end
+    local least, x, y = covers(l,t), nil, nil
+    if least <= 0 then return end
+    local wl, wb, wr, wt = spot(window)
+    local places = {{sw-w-12,sh-72},{12,sh-72},{sw-w-12,h+72},{12,h+72}}
+    if wl then
+        local _, low = spot(todo)
+        local _, _, far = spot(options)
+        for j,p in ipairs({{wr+8,wt},{wl-8-w,wt},{(wl+wr-w)/2,wt+10+h},{(wl+wr-w)/2,(low or wb)-10},{(far or wr)+10,wt}}) do table.insert(places,j,p) end
+    end
+    for _,p in ipairs(places) do
+        if p[1] >= 4 and p[1]+w <= sw-4 and p[2] <= sh-4 and p[2]-h >= 4 then
+            local n = covers(p[1],p[2])
+            if n < least then least, x, y = n, p[1], p[2] end
+        end
+    end
+    if x then
+        local k = f:GetEffectiveScale()/UIParent:GetEffectiveScale()
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",x/k,y/k)
+    end
+end
+-- Alerts hang under the ticker, and while the auction house is open the scan bar stands between them. They never cover the Stonks window.
 local function anchorToast()
+    if not toast or not beacon then return end
     local _, y = bar:GetCenter()
     local low = db.ticker and y and y*bar:GetScale() < UIParent:GetHeight()/2      -- ticker in the lower half: go above it
     local function hang(f,key,over)
         f:ClearAllPoints()
         if db.pos[key] then place(f,key)
         elseif over then
-            if low then f:SetPoint("BOTTOM",over,"TOP",0,6) else f:SetPoint("TOP",over,"BOTTOM",0,-6) end
-        else f:SetPoint("TOP",UIParent,"TOP",0,-42) end
+            if low then f:SetPoint("BOTTOM",over,"TOP",0,key == "toast" and 16 or 6) else f:SetPoint("TOP",over,"BOTTOM",0,key == "toast" and -16 or -6) end
+        else f:SetPoint("TOP",UIParent,"TOP",0,-52) end
     end
     local line = db.ticker and bar or nil
     hang(beacon,"beacon",line)
-    hang(toast,"toast",beacon:IsShown() and not db.pos.beacon and beacon or line)
+    if not toast.moving then
+        hang(toast,"toast",beacon:IsShown() and not db.pos.beacon and beacon or line)
+        dodge(toast)
+        toast.at = {toast:GetPoint()}
+    end
 end
 UI.Anchor = anchorToast
+local CARD = 308
 local advance
 local function stopToast()
     if timer then timer:Cancel() timer = nil end
-    toast.anim:Stop()
     toast:Hide()
 end
 local function dismiss()
@@ -1124,20 +1207,77 @@ local function dismiss()
     table.remove(queue,1)
     advance()
 end
+local HUES = {BUY="green",SOLD="green",SELL="red"}
+local function waiting()                                    -- how many alerts stand in line behind this one
+    toast.more:SetText(#queue > 1 and "+" .. #queue-1 .. " more" or "")
+end
+local function dress(t)                                     -- fills the card in and makes it as tall as its text
+    toast.hue = HUES[t.sig] or "glow"
+    toast.edge:SetVertexColor(rgb(C[toast.hue]))
+    toast.stripe:SetVertexColor(rgb(C[toast.hue]))
+    toast.left:SetVertexColor(rgb(C[toast.hue]))
+    toast.sig:SetShown(t.sig ~= nil)
+    if t.sig then setBadge(toast.sig,t.sig) end
+    if t.id then
+        setIcon(toast.icon,t.id)
+        toast.icon:SetTexCoord(0.07,0.93,0.07,0.93)
+    else
+        toast.icon:SetTexture(MEDIA .. "guy")
+        toast.icon:SetTexCoord(0,1,0,1)
+    end
+    waiting()
+    local y = t.sig and 32 or 14
+    toast.title:SetPoint("TOPLEFT",76,-y)
+    toast.title:SetFont((toast.title:GetFont()),#t.title > 36 and 11 or #t.title > 30 and 12 or #t.title > 25 and 14 or 16,"")     -- long names still fit
+    toast.title:SetText(t.title)
+    toast.big:SetShown(t.big ~= nil)
+    toast.big:SetText(t.big or "")
+    toast.what:SetText(t.big and t.what or "")
+    toast.big:SetTextColor(rgb(C[HUES[t.sig] == "green" and "green" or "white"]))
+    y = y + 22
+    if t.big then
+        toast.big:SetPoint("TOPLEFT",76,-y)
+        toast.what:SetPoint("TOPLEFT",84+math.ceil(toast.big:GetStringWidth()),-y-3)
+        y = y + 28
+    end
+    y = math.max(y,66) + 4
+    toast.reason:SetPoint("TOPLEFT",16,-y)
+    toast.reason:SetHeight(90)
+    toast.reason:SetText(t.text or t.reason)
+    local tall = math.max(16,math.ceil(toast.reason:GetStringHeight())+2)
+    toast.reason:SetHeight(tall)
+    y = y + tall + 12
+    for j,b in ipairs(toast.keys) do b:SetPoint("TOPLEFT",16+(j-1)*140,-y) end
+    fit(toast,CARD,y+26+16)
+end
+-- Slides down into place while it fades in, and fades out when its time is up. A click closes it at once.
+local function drift()
+    local t, life = GetTime()-toast.born, db.stay
+    local p = math.min(1,t/0.25)
+    local out, over = (1-p)^4, toast:IsMouseOver()
+    local left = math.max(0,1-t/life)
+    toast:SetAlpha(math.min(1-out,(over or t > life) and 1 or math.min(1,(life-t)/0.2)))
+    toast.left:SetShown(left > 0)
+    if left > 0 then toast.left:SetWidth(math.max(1,(CARD-2)*left)) end
+    local at = toast.at
+    if at and at[1] and not toast.moving and (p < 1 or toast.sliding) then
+        toast.sliding = p < 1
+        toast:SetPoint(at[1],at[2],at[3],at[4],(at[5] or 0)+14*out)
+    end
+end
 advance = function()
     local t = queue[1]
+    if timer then waiting() end
     if not t or timer or combat or InCombatLockdown() then return end
     if t.sound and db.sound and PlaySound then
         PlaySound((SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON) or 856)
     end
     t.sound, t.shown = false, true
-    toast.sig:SetShown(t.sig ~= nil)
-    if t.sig then setBadge(toast.sig,t.sig) end
-    toast.title:SetPoint("TOPLEFT",t.sig and 176 or 116,-10)
-    toast.title:SetText(t.title)
-    toast.reason:SetText(t.reason)
+    dress(t)
+    toast.born, toast.sliding = GetTime(), true
+    toast:SetAlpha(0)
     toast:Show()
-    toast.anim:Play()
+    anchorToast()
     local function leave()                                  -- not while the mouse is on it
         if toast:IsMouseOver() then timer = C_Timer.NewTimer(1,leave) else dismiss() end
     end
@@ -1195,34 +1335,52 @@ function UI.Beacon(on)
     UI.Progress()
 end
 local function buildToast()
-    toast = box(UIParent,0,0,490,104,"Button")
+    toast = box(UIParent,0,0,CARD,150,"Button")
     toast:Hide()
     toast:SetClampedToScreen(true)
     toast:SetFrameStrata("FULLSCREEN")
     toast:SetMovable(true)
     drag(toast,toast,"toast")
-    shade(toast,"pop","panel")
-    local guy = toast:CreateTexture(nil,"ARTWORK")
-    guy:SetTexture(MEDIA .. "guy")
-    guy:SetSize(104,104)
-    guy:SetPoint("LEFT")
-    toast.sig = badge(toast,116,12,52,18,12)
-    toast.title = label(toast,176,10,302,22,15,"SemiBold",nil,"white")
-    toast.reason = label(toast,116,35,362,32,12)
+    lift(toast,"glow")
+    toast.stripe = toast:CreateTexture(nil,"BORDER")        -- the color says what it is about before you read it
+    toast.stripe:SetTexture(WHITE)
+    toast.stripe:SetPoint("TOPLEFT",1,-1)
+    toast.stripe:SetSize(CARD-2,3)
+    toast.left = toast:CreateTexture(nil,"BORDER")          -- how long it stays
+    toast.left:SetTexture(WHITE)
+    toast.left:SetPoint("BOTTOMLEFT",1,1)
+    toast.left:SetSize(CARD-2,2)
+    toast.left:SetAlpha(0.6)
+    local rim = toast:CreateTexture(nil,"ARTWORK")
+    rim:SetTexture(WHITE)
+    rim:SetVertexColor(0,0,0,0.7)
+    rim:SetPoint("TOPLEFT",15,-15)
+    rim:SetSize(50,50)
+    toast.icon = toast:CreateTexture(nil,"OVERLAY")
+    toast.icon:SetSize(48,48)
+    toast.icon:SetPoint("TOPLEFT",16,-16)
+    toast.sig = badge(toast,76,14,48,15,11)
+    toast.more = label(toast,204,14,88,15,11,"Medium","RIGHT","dim")
+    toast.title = label(toast,76,32,220,20,16,"SemiBold",nil,"white")
+    toast.big = label(toast,76,54,0,26,22,"SemiBold",nil,"white")
+    toast.what = label(toast,76,54,110,26,12,"Medium",nil,"dim")
+    toast.reason = label(toast,16,70,276,32,12)
     toast.reason:SetJustifyV("TOP")
     toast.reason:SetWordWrap(true)
     toast:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    toast:SetScript("OnUpdate",drift)
     toast:SetScript("OnClick",function(_,button)
         if button == "LeftButton" and queue[1] and queue[1].tab then follow(queue[1])
         elseif queue[1] and queue[1].note then queue[1].note.seen = true end
         dismiss()
         UI.Bell()
     end)
+    toast.keys = {}
     for j,name in ipairs({"Open Stonks","Dismiss"}) do
-        local b = box(toast,116+(j-1)*118,74,110,22,"Button")
+        local b = box(toast,16+(j-1)*140,110,136,26,"Button")
         fill(b,j == 1 and "accent" or "rest")
         glow(b,0.2)
-        b.text = label(b,0,0,110,22,13,"SemiBold","CENTER","white")
+        b.text = label(b,0,0,136,26,13,"SemiBold","CENTER","white")
         b.text:SetText(name)
         b:SetScript("OnClick",function()
             local a = queue[1]
@@ -1230,12 +1388,8 @@ local function buildToast()
             dismiss()
             UI.Bell()
         end)
+        toast.keys[j] = b
     end
-    toast.anim = toast:CreateAnimationGroup()
-    local fade = toast.anim:CreateAnimation("Alpha")
-    fade:SetFromAlpha(0)
-    fade:SetToAlpha(1)
-    fade:SetDuration(0.2)
 end
 function UI.Batch(ids, lookup)
     for j=#ids,5,-1 do                                      -- the rest are only counted on screen, but kept too
@@ -1244,13 +1398,50 @@ function UI.Batch(ids, lookup)
     end
     for j=1,math.min(#ids,4) do
         local r = lookup[ids[j]]
-        queue[#queue+1] = {sig=r.sig,id=r.id,title=r.i.n,reason=reason(r) .. (r.sig == "BUY" and (L.Risk(r.i) and ". Risk: " .. L.Risk(r.i) or "") .. ".\nFirst check the next cheapest is at least 15% higher." or ""),
+        queue[#queue+1] = {sig=r.sig,id=r.id,title=r.i.n,big=L.Money(r.i.p),what="each",reason=reason(r) .. (r.sig == "BUY" and (L.Risk(r.i) and ". Risk: " .. L.Risk(r.i) or "") .. ".\nFirst check the next cheapest is at least 15% higher." or ""),
             tab=r.sig == "BUY" and 2 or 1,sound=j == 1,t=now(),h=db.house,who=whose}
         remember(queue[#queue])
     end
     if #ids > 4 then
         queue[#queue+1] = {title="and " .. (#ids-4) .. " more",reason="They are all under the bell in Stonks.",
             tab=lookup[ids[5]].sig == "BUY" and 2 or 1,t=now(),h=db.house,who=whose}
+    end
+    advance()
+end
+-- A sale goes bonk: one of the game's own sounds. Its ship's bell stands in if that one is ever gone.
+local rang = 0
+local function bellRing(again)
+    if not PlaySoundFile or not again and (not db.sound or GetTime() - rang < 2) then return end
+    rang = GetTime()
+    local ok, will = pcall(PlaySoundFile,568956,"Master")
+    if not ok or not will then pcall(PlaySoundFile,1129273,"Master") end
+end
+UI.Ring = bellRing
+-- Auctions of yours that sold: {id, name, gold after the auction house's cut, when known}. More than one waiting becomes one alert.
+function UI.Sold(list,away)
+    if not db.onSOLD then return end
+    bellRing()
+    for _,s in ipairs(list) do
+        local a = {sig="SOLD",id=s.id,title=s.name,tab=s.id and 1 or 7,t=now(),h=db.house,who=whose,names={s.name},gold=s.gold or 0,open=not s.gold,away=away}
+        a.reason = s.gold and (away and L.Money(s.gold) .. " is in your mailbox.\nIt sold while you were away." or "About " .. L.Money(s.gold) .. " for you after the auction house's cut.\nIt comes by mail.")
+            or "The gold comes by mail."
+        if s.gold then a.big, a.what, a.text = "+" .. L.Money(s.gold), "for you", away and "In your mailbox. It sold while you were away." or "After the auction house's cut. It comes by mail." end
+        if db.alerts then
+            remember(a)
+            local last
+            for _,q in ipairs(queue) do if q.sig == "SOLD" and not q.shown and q.names then last = q end end
+            if last then
+                local names = last.names
+                names[#names+1] = s.name
+                last.gold, last.open, last.away = last.gold + a.gold, last.open or a.open, last.away and away
+                last.title, last.tab, last.id = #names .. " auctions sold", 7, nil
+                local text = names[1]
+                for j=2,math.min(3,#names) do text = text .. ", " .. names[j] end
+                last.reason = text .. (#names > 3 and " and " .. (#names-3) .. " more" or "") .. ".\n" ..
+                    (last.open and "The gold comes by mail." or last.away and "In your mailbox." or "It comes by mail.")
+                last.text, last.what, last.big = nil, "for you", not last.open and "+" .. L.Money(last.gold) or nil
+            else table.insert(queue,timer and math.min(2,#queue+1) or 1,a) end      -- next, before any advice that waits
+        end
     end
     advance()
 end
@@ -1279,8 +1470,8 @@ end
 -- A deal at the auction house: tell it before anything else that is waiting. Without one, only the list changes.
 function UI.Deals(d)
     if d and db.alerts then
-        table.insert(queue,timer and math.min(2,#queue+1) or 1,{sig="BUY",id=d.id,title=d.n .. " " .. d.i.n,live=true,
-            reason="Up to " .. L.Money(math.ceil(d.top/100)*100) .. " each, " .. L.Money(d.cost) .. (d.n > 1 and " in all" or "") .. ". Relist at " .. L.Money(d.relist) .. ".\nMakes about " .. L.Money(d.could) .. "." .. (d.i.rare and " A gamble: only about one a day sells." or d.i.fl and " Many are listed, so relist soon." or ""),
+        table.insert(queue,timer and math.min(2,#queue+1) or 1,{sig="BUY",id=d.id,title=(d.n > 1 and d.n .. " " or "") .. d.i.n,live=true,big="+" .. L.Money(d.could),what="profit",
+            reason="Up to " .. L.Money(math.ceil(d.top/100)*100) .. (d.n > 1 and " each, " .. L.Money(d.cost) .. " in all" or "") .. ". Relist at " .. L.Money(d.relist) .. "." .. (d.i.rare and " A gamble: only about one a day sells." or d.i.fl and " Many are listed, so relist soon." or ""),
             tab=6,sound=true,t=now(),h=db.house,who=whose})
         remember(queue[timer and math.min(2,#queue) or 1])
         advance()
@@ -1307,7 +1498,7 @@ local function skin()
     for _,s in ipairs(SKINS) do if s.name == db.skin then chosen = s end end
     for k,v in pairs(chosen) do C[k] = v end
     for _,paint in ipairs(painted) do paint() end
-    if toast and queue[1] and queue[1].sig then setBadge(toast.sig,queue[1].sig) end
+    if toast and toast:IsShown() and queue[1] then dress(queue[1]) end
 end
 local function between(key,low,high) db[key] = math.max(low,math.min(high,db[key])) end
 -- Change a frame's size on screen without it jumping: saved positions count in the frame's own scale.
@@ -1374,8 +1565,10 @@ local function step(list) return function(v,way)
     return list[math.max(1,math.min(#list,at+way))]
 end end
 local function buildOptions()
-    options = box(UIParent,0,0,OW,392,"Frame","StonksOptions")
+    options = box(UIParent,0,0,OW,426,"Frame","StonksOptions")
     options:Hide()
+    options:SetScript("OnShow",function() UI.Anchor() end)
+    options:SetScript("OnHide",function() UI.Anchor() end)
     panel(options,"options")
     options:SetFrameStrata("DIALOG")
     options:SetFrameLevel(window:GetFrameLevel()+60)
@@ -1456,7 +1649,7 @@ local function buildOptions()
     end
     local function percent(v) return v .. "%" end
     local function start(j)
-        page, y = box(options,0,76,OW,280), 0
+        page, y = box(options,0,76,OW,314), 0
         pages[j] = page
     end
 
@@ -1515,9 +1708,11 @@ local function buildOptions()
     toggle("onSELL","Tell me when to sell")
     toggle("onBUY","Tell me when to buy")
     toggle("onHOLD","Tell me when to hold")
+    toggle("onSOLD","Bonk when I sell something")
     stepper("stay","Stay on screen",nil,step({6,8,12,20,30}),function(v) return v .. " sec" end)
     top = row("Try one","Drag the alert to where you want it")
-    button(OW-168,top+6,152,"Show a test alert",function() UI.Test() end)
+    button(OW-168,top+6,74,"Alert",function() UI.Test() end)
+    button(OW-90,top+6,74,"Bonk",function() UI.Ring(true) end)
 
     start(4)
     toggle("fit","Fit buys to my gold","Suggests how many each character can afford",true)
@@ -1526,7 +1721,7 @@ local function buildOptions()
     choice("risk","Risk to show",{"All","No gambles","Safe only"},78,true)
     toggle("worn","List gear I'm wearing","Only what can still be sold",true)
 
-    local foot = box(options,0,392-30,OW,30)
+    local foot = box(options,0,426-30,OW,30)
     fill(foot,"panel")
     page = foot
     local sure = false
@@ -1579,7 +1774,7 @@ end
 function UI.Test()
     stopToast()
     if queue[1] and queue[1].test then table.remove(queue,1) end
-    table.insert(queue,1,{sig="SELL",title="Stonks test alert",reason="This is what an alert looks like. Drag it where you want it.",sound=true,test=true})
+    table.insert(queue,1,{sig="SELL",title="Stonks test alert",big="12g 34s",what="each",reason="This is what an alert looks like. Drag it where you want it.",sound=true,test=true})
     advance()
 end
 function UI.Age(ts,t)
@@ -1672,12 +1867,13 @@ local function buildNotice()
     notice:SetPoint("TOP",UIParent,"TOP",0,-140)
     notice:SetFrameStrata("FULLSCREEN_DIALOG")
     notice:EnableMouse(true)
-    shade(notice,"pop","panel")
-    fill(box(notice,0,0,460,2),"green")
+    lift(notice,"green")
+    fit(notice,460,92)
+    fill(box(notice,1,1,458,3),"green")
     local guy = notice:CreateTexture(nil,"ARTWORK")
     guy:SetTexture(MEDIA .. "guy")
-    guy:SetSize(90,90)
-    guy:SetPoint("BOTTOMLEFT")
+    guy:SetSize(87,87)
+    guy:SetPoint("BOTTOMLEFT",1,1)
     notice.title = label(notice,104,9,346,22,16,"SemiBold",nil,"white")
     notice.text = label(notice,104,31,346,18,12)
     local function button(x,w,text,color,onClick)
@@ -1710,7 +1906,11 @@ function UI.Newer(version,state,announce)
     notice.later:ClearAllPoints()
     notice.later:SetPoint("TOPLEFT",ready and 222 or 104,-57)
     notice.later.text:SetText(ready and "Later" or "OK")
+    notice:ClearAllPoints()
+    notice:SetPoint("TOP",UIParent,"TOP",0,-140)
     notice:Show()
+    dodge(notice)
+    UI.Anchor()
 end
 
 -- What the walkthrough in Tour.lua draws with.

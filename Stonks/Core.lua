@@ -3,8 +3,8 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 -- Every setting and its starting value. The Settings window and /stonks change them; "Reset" brings these back.
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
-    alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.4"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+    alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
+ns.Version = "0.8.5"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -211,7 +211,8 @@ local function movers()
     return market
 end
 -- The ticker's 20 items, chosen again with every price update and every look at the auction house: what you should sell, the best buys, what
--- is almost cheap enough, what sells far over its usual price, then the best sellers. Items added by the player always come along.
+-- is almost cheap enough, what sells far over its usual price, then the best sellers. Items added by the player come along too. Nothing that
+-- you or your other characters have up on the auction house: that one is taken care of.
 local TAPE = 20
 local function pick(rows, gold)
     local sells, buys, near, tape, on = {}, {}, {}, {}, {}
@@ -234,7 +235,7 @@ local function pick(rows, gold)
         for _, r in ipairs(list) do
             if most == 0 or #tape >= TAPE then return end
             if type(r) == "number" then r = rows[r] end
-            if r and not on[r.id] then
+            if r and not on[r.id] and r.up == 0 then
                 on[r.id], most = true, most - 1
                 tape[#tape + 1] = r
             end
@@ -248,7 +249,7 @@ local function pick(rows, gold)
     add(near, TAPE)
     add(market.rest, TAPE)
     for _, id in ipairs(db.watch) do
-        if rows[id] and not on[id] then on[id], tape[#tape + 1] = true, rows[id] end
+        if rows[id] and not on[id] and rows[id].up == 0 then on[id], tape[#tape + 1] = true, rows[id] end
     end
     return tape
 end
@@ -504,14 +505,60 @@ local function listings()
     local player, ah = whoami(), C_AuctionHouse
     if not player or not inCity() or not ah or not ah.GetNumOwnedAuctions
         or not ah.GetOwnedAuctionInfo then return end
-    local n = {}
+    local n, a = {}, {}
     for j = 1, ah.GetNumOwnedAuctions() or 0 do
         local info = ah.GetOwnedAuctionInfo(j)
         local id = info and info.itemKey and info.itemKey.itemID
-        if id and info.status ~= 1 then n[id] = (n[id] or 0) + (info.quantity or 1) end    -- 1 means sold
+        if id and info.status ~= 1 then                     -- 1 means sold
+            n[id] = (n[id] or 0) + (info.quantity or 1)
+            if info.auctionID then a[info.auctionID] = {id, info.quantity or 1, info.buyoutAmount} end
+        end
     end
-    db.listed[player] = {t=now(), n=n}
+    db.listed[player] = {t=now(), n=n, a=a}
     debounce("listings", 0.5)
+end
+
+-- Something of yours sold. The game says so wherever you are, in up to two ways for the same sale, so each way is counted and only the
+-- longest count is told. What sold while you were offline is found in the mailbox (P.Inbox).
+local heard, pattern = {}, nil
+local function sold(name, auction, way)
+    local player = whoami()
+    if type(name) ~= "string" or not player then return end
+    name = strtrim((name:match("%[(.-)%]") or name):gsub("%s*%(%d+%)$", ""))
+    local h, t = heard[name], GetTime()
+    if not h or t - h.t > 5 then
+        h = {told=0}
+        heard[name] = h
+    end
+    h.t, h[way] = t, (h[way] or 0) + 1
+    if h[way] <= h.told then return end
+    h.told = h[way]
+    local mine = type(db.listed[player]) == "table" and db.listed[player] or nobody
+    local entry, id = auction and mine.a and mine.a[auction], nil
+    if entry then id = entry[1]
+    elseif data then
+        for j, i in pairs(data.items) do if i.n == name and (not id or mine.n and mine.n[j]) then id = j end end
+    end
+    if id and mine.n and mine.n[id] and (entry and entry[2] or mine.n[id]) == 1 then       -- of a stack it may be only a part: the next look at your listings tells
+        mine.n[id] = mine.n[id] > 1 and mine.n[id] - 1 or nil
+        if entry then mine.a[auction] = nil end
+    end
+    if scan then scan.mine = t + 2 end
+    P.Told(player, name)
+    UI.Sold({{id=id, name=name, n=1, gold=entry and entry[2] == 1 and entry[3] and entry[3] > 0 and entry[3] * 0.95 or nil}})
+    debounce("sold", 1)
+end
+local function hidden(text) return issecretvalue and issecretvalue(text) end      -- the game keeps some chat from addons
+local function told(text)
+    if not ERR_AUCTION_SOLD_S or hidden(text) or type(text) ~= "string" then return end
+    pattern = pattern or "^" .. ERR_AUCTION_SOLD_S:gsub("%%s", "\1"):gsub("[%(%)%.%%%+%-%*%?%[%]%^%$]", "%%%0"):gsub("\1", "(.+)") .. "$"
+    local name = text:match(pattern)
+    if name then sold(name, nil, "chat") end
+end
+local function notified(what, text, auction)
+    local kinds = Enum and Enum.AuctionHouseNotification
+    if hidden(text) or what ~= (kinds and kinds.AuctionSold or 4) then return end
+    sold(text, auction, "note")
 end
 
 -- Live deals. While the auction house is open, Stonks asks the game for the cheapest price of what sells well, a hundred items in one search,
@@ -710,6 +757,16 @@ function ns.ScanNow()
     db.scan, scan.again, scan.force = true, true, true
     UI.Beacon(true)
 end
+-- Asks the game for your own listings: when the auction house opens, and a moment after you list or cancel something, so the ticker follows.
+local function askMine()
+    local A, t = C_AuctionHouse, GetTime()
+    if not scan or not scan.mine or t < scan.mine or InCombatLockdown() or not A.QueryOwnedAuctions or visible(AuctionHouseFrame and AuctionHouseFrame.BuyDialog)
+        or A.IsThrottledMessageSystemReady and not A.IsThrottledMessageSystemReady() then return false end
+    scan.mine = nil
+    pcall(A.QueryOwnedAuctions, {})
+    return true
+end
+
 local function stopScan()
     if scan and scan.ticker then scan.ticker:Cancel() end
     scan, deals = nil, {}
@@ -720,9 +777,9 @@ local function startScan()
     local A = C_AuctionHouse
     if scan or not data or not ready or not inCity() or not A or not A.SearchForItemKeys or not A.SendSearchQuery or not A.MakeItemKey then return end
     local t = GetTime()
-    scan = {keys={}, wanted={}, depth={}, queue={}, slow={}, told={}, tell=true, at=0, turn=0, lost=0, rounds=0, quiet=t + 1.5, opened=t, swept=t - EVERY}
+    scan = {keys={}, wanted={}, depth={}, queue={}, slow={}, told={}, tell=true, at=0, turn=0, lost=0, rounds=0, quiet=t + 1.5, opened=t, swept=t - EVERY, mine=t + 0.5}
     scan.ticker = C_Timer.NewTicker(0.7, function()
-        step()
+        if not askMine() then step() end
         UI.Progress()
     end)
     UI.Deals()
@@ -937,7 +994,7 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
         self:UnregisterEvent(event)
         db = type(StonksDB) == "table" and StonksDB or {}
         StonksDB = db
-        for k,v in pairs({watch={},mine={},last={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={},opened={},news={}}) do
+        for k,v in pairs({watch={},mine={},last={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={},opened={},news={},sold={},told={}}) do
             if type(db[k]) ~= type(v) then db[k] = v end
         end
         for k,v in pairs(ns.Defaults) do
@@ -961,7 +1018,8 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
             "PLAYER_REGEN_DISABLED","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
             "AUCTION_HOUSE_BROWSE_RESULTS_ADDED","OWNED_AUCTIONS_UPDATED","MAIL_INBOX_UPDATE","TRADE_SKILL_SHOW",
             "TRADE_SKILL_LIST_UPDATE","AUCTION_HOUSE_SHOW","COMMODITY_SEARCH_RESULTS_UPDATED","ITEM_SEARCH_RESULTS_UPDATED",
-            "COMMODITY_PRICE_UPDATED","COMMODITY_PURCHASE_SUCCEEDED"}) do pcall(self.RegisterEvent, self, name) end
+            "COMMODITY_PRICE_UPDATED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_CANCELED",
+            "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION","CHAT_MSG_SYSTEM"}) do pcall(self.RegisterEvent, self, name) end
     elseif event == "PLAYER_ENTERING_WORLD" and not started then
         started = true
         begin(arg == true)                                  -- a real login, not a /reload
@@ -992,8 +1050,14 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
         if dirty then recompute() end
     elseif event == "PLAYER_REGEN_DISABLED" then UI.Combat(true)
     elseif event == "OWNED_AUCTIONS_UPDATED" then listings()
+    elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_CANCELED" then
+        if scan then scan.mine = GetTime() + 3 end          -- after the last one, when a whole bag is listed
+    elseif event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then notified(arg, msg, channel)
+    elseif event == "CHAT_MSG_SYSTEM" then told(arg)
     elseif event == "MAIL_INBOX_UPDATE" then
-        if P.Inbox(whoami()) then
+        local read, away = P.Inbox(whoami())
+        if read then
+            if away then UI.Sold(away, true) end
             debounce("mail", 0.5)
             chores()
         end

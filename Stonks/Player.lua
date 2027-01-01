@@ -166,10 +166,10 @@ function P.Listed(player, id)
 end
 
 -- The open mailbox: what is waiting in it, and what auctions won cost. A purchase is known by its item, price and expiry,
--- so the same mail is never counted twice.
+-- so the same mail is never counted twice. Sales that were not told when they happened come back as a list, once each.
 function P.Inbox(player)
     if not player or not GetInboxNumItems or not GetInboxHeaderInfo then return false end
-    local waiting, wins = {}, {}
+    local waiting, wins, sales = {}, {}, {}
     for j = 1, GetInboxNumItems() or 0 do
         local _, _, _, _, _, cod, daysLeft, itemCount = GetInboxHeaderInfo(j)
         local first, total = nil, 0
@@ -183,9 +183,12 @@ function P.Inbox(player)
                 end
             end
         end
-        if first and GetInboxInvoiceInfo then
-            local kind, _, _, bid = GetInboxInvoiceInfo(j)
-            if kind == "buyer" and bid and bid > 0 and total > 0 then
+        if GetInboxInvoiceInfo then
+            local kind, name, _, bid, _, _, cut = GetInboxInvoiceInfo(j)
+            if kind == "seller" and type(name) == "string" and bid and bid > 0 then
+                sales[#sales+1] = {m=name:gsub("%s*%(%d+%)$", ""), b=bid, g=bid-(cut or 0), x=math.floor(now() + (daysLeft or 30) * 86400)}
+            end
+            if first and kind == "buyer" and bid and bid > 0 and total > 0 then
                 wins[#wins+1] = {id=first, n=total, bid=bid, each=bid/total, x=math.floor(now() + (daysLeft or 30) * 86400)}
             end
         end
@@ -210,7 +213,40 @@ function P.Inbox(player)
         end
     end
     if added then P.Changed() end
-    return true
+    return true, P.Sales(player, sales)
+end
+-- A sale was told the moment it happened, so its mail is no news any more.
+function P.Told(player, name)
+    local list = type(db.told[player]) == "table" and db.told[player] or {}
+    db.told[player] = list
+    list[#list+1] = {m=name, t=now()}
+    if #list > 200 then table.remove(list, 1) end
+end
+function P.Sales(player, sales)
+    local old, fresh, used, kept = db.sold[player], {}, {}, {}
+    if #sales == 0 then
+        if (GetInboxNumItems() or 0) > 0 then db.sold[player] = old or {} end      -- an empty box may just not be loaded yet
+        return nil
+    end
+    for _, o in ipairs(old or {}) do if o.x > now() then kept[#kept+1] = o end end
+    local known, told = #kept, type(db.told[player]) == "table" and db.told[player] or {}
+    for _, s in ipairs(sales) do
+        local seen
+        for j = 1, known do
+            local o = kept[j]
+            if not used[j] and o.m == s.m and o.b == s.b and math.abs(o.x - s.x) < 300 then seen, used[j] = true, true break end
+        end
+        if not seen then
+            kept[#kept+1] = {m=s.m, b=s.b, x=s.x}
+            for j, x in ipairs(told) do
+                if x.m == s.m and now() - x.t < 259200 then seen = table.remove(told, j) break end
+            end
+            if not seen and old then fresh[#fresh+1] = {name=s.m, n=1, gold=s.g} end
+        end
+    end
+    while #kept > 400 do table.remove(kept, 1) end
+    db.sold[player] = kept                                  -- the first time there is nothing to compare with, so old mail is only remembered
+    return #fresh > 0 and fresh or nil
 end
 
 -- The recipes this character knows, read while their own profession window is open.
