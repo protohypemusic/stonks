@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.12"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.13"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -644,7 +644,7 @@ local function buying()
 end
 local function purse()
     local gold = db.fit and GetMoney and GetMoney() or nil
-    return gold, L.Floor(gold, db.least)
+    return gold, math.max(L.Floor(gold, db.least), math.min(db.least, 10000))      -- buying out a whole list for a few silver is not worth the clicks
 end
 -- What one of these could make, and its usual price. Nothing when it is not worth a look. "always": the hand-picked ones in Season.hunt.
 local function hunted(id)
@@ -702,9 +702,9 @@ local function finish()                                     -- a round is done: 
     scan.checked, scan.rounds, scan.share, scan.running = now(), scan.rounds + 1, 1, false
     if scan.tell then                                       -- the first round, or one the player asked for: say that it is done
         scan.tell = false
-        local n = 0
-        for _ in pairs(deals) do n = n + 1 end
-        UI.Scanned(scan.count or 0, n)
+        local n, minor = 0, 0                               -- those under the player's smallest profit are listed, but no news
+        for _, d in pairs(deals) do if d.could >= db.least then n = n + 1 else minor = minor + 1 end end
+        UI.Scanned(scan.count or 0, n, minor)
     end
     debounce("auction", 0.5)
     UI.Deals()
@@ -939,6 +939,7 @@ end
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 -- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
 ns.Changes = {
+    {"0.8.13", "The auction scan skips deals that make under 1g."},
     {"0.8.12", "Sold while you were away? You hear it at login."},
     {"0.8.11", "Bags your other characters use stay quiet too."},
     {"0.8.10", "No sell alerts for listed items or bags in use."},

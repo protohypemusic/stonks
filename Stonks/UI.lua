@@ -1618,9 +1618,9 @@ function UI.Progress()
     end
 end
 -- The scan is done. Deals told themselves already, so this only counts them.
-function UI.Scanned(count, n)
+function UI.Scanned(count, n, minor)
     if not db.alerts then return end
-    queue[#queue+1] = {title="Auction house scan done",reason="Checked " .. count .. " items. " .. (n == 0 and "No deals right now." or n == 1 and "Found 1 deal." or "Found " .. n .. " deals.") ..
+    queue[#queue+1] = {title="Auction house scan done",reason="Checked " .. count .. " items. " .. (n == 0 and (minor > 0 and "No deals over " .. L.Money(db.least) .. " right now." or "No deals right now.") or n == 1 and "Found 1 deal." or "Found " .. n .. " deals.") ..
         "\nIt keeps checking while the auction house is open.",tab=6,t=now(),h=db.house,who=whose}
     remember(queue[#queue])
     advance()

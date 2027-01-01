@@ -1,5 +1,9 @@
 # Changes
 
+## 0.8.13, January 1, 2027
+- The auction scan no longer lists deals that would make less than 1g, also for a character with little gold. Set the smallest profit to Any to see them all.
+- The "scan done" alert only counts deals that reach your smallest profit (5g unless you changed it).
+
 ## 0.8.12, January 1, 2027
 - Something sold while you were offline? Stonks now tells you when you log in, with the bonk. The game does not say what is in your mail before you open it, so Stonks names the item only when it was your one listing.
 - Opening your mailbox no longer sets off a sale alert. What sold is still written in the list of alerts.
