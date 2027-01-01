@@ -686,10 +686,16 @@ local function remember(a)
     a.note = n
     UI.Bell()
 end
+-- Old advice about something you have none of to sell, like a bag that is in use, is left out of the list.
+local function past(n)
+    if n.sig ~= "SELL" and n.sig ~= "HOLD" or not n.id then return false end
+    local r = ns.Now(n.id)
+    return r ~= false and (not r or r.owned == 0 or r.worn == true)
+end
 function ns.News()
     local list = {}
     for _,n in ipairs(db.news) do
-        if type(n) == "table" and n.h == db.house and n.title and n.reason then
+        if type(n) == "table" and n.h == db.house and n.title and n.reason and not past(n) then
             list[#list+1] = {id=n.id,i={n=n.title,p=0},sig=n.sig or "SCAN",reason=n.reason,ts=n.t,news=n,holders={}}
         end
     end
@@ -700,7 +706,7 @@ function UI.Bell()
     if not bell then return end
     local n = 0
     for _,a in ipairs(db.news) do
-        if type(a) == "table" and a.h == db.house and not a.seen and not a.old then
+        if type(a) == "table" and a.h == db.house and not a.seen and not a.old and not past(a) then
             if selected == 7 and window:IsShown() then a.old = true else n = n + 1 end      -- the list is open: nothing is missed
         end
     end
@@ -1538,14 +1544,14 @@ local function bellRing(again)
 end
 UI.Ring = bellRing
 -- Auctions of yours that sold: {id, name, gold after the auction house's cut, when known}. More than one waiting becomes one alert.
-function UI.Sold(list,away)
+function UI.Sold(list)
     if not db.onSOLD then return end
     bellRing()
     for _,s in ipairs(list) do
-        local a = {sig="SOLD",id=s.id,title=s.name,tab=s.id and 1 or 7,t=now(),h=db.house,who=whose,names={s.name},gold=s.gold or 0,open=not s.gold,away=away}
-        a.reason = s.gold and (away and L.Money(s.gold) .. " is in your mailbox.\nIt sold while you were away." or "About " .. L.Money(s.gold) .. " for you after the auction house's cut.\nIt comes by mail.")
+        local a = {sig="SOLD",id=s.id,title=s.name,tab=s.id and 1 or 7,t=now(),h=db.house,who=whose,names={s.name},gold=s.gold or 0,open=not s.gold}
+        a.reason = s.gold and "About " .. L.Money(s.gold) .. " for you after the auction house's cut.\nIt comes by mail."
             or "The gold comes by mail."
-        if s.gold then a.big, a.what, a.text = "+" .. L.Money(s.gold), "for you", away and "In your mailbox. It sold while you were away." or "After the auction house's cut. It comes by mail." end
+        if s.gold then a.big, a.what, a.text = "+" .. L.Money(s.gold), "for you", "After the auction house's cut. It comes by mail." end
         if db.alerts then
             remember(a)
             local last
@@ -1553,17 +1559,49 @@ function UI.Sold(list,away)
             if last then
                 local names = last.names
                 names[#names+1] = s.name
-                last.gold, last.open, last.away = last.gold + a.gold, last.open or a.open, last.away and away
+                last.gold, last.open = last.gold + a.gold, last.open or a.open
                 last.title, last.tab, last.id = #names .. " auctions sold", 7, nil
                 local text = names[1]
                 for j=2,math.min(3,#names) do text = text .. ", " .. names[j] end
                 last.reason = text .. (#names > 3 and " and " .. (#names-3) .. " more" or "") .. ".\n" ..
-                    (last.open and "The gold comes by mail." or last.away and "In your mailbox." or "It comes by mail.")
+                    (last.open and "The gold comes by mail." or "It comes by mail.")
                 last.text, last.what, last.big = nil, "for you", not last.open and "+" .. L.Money(last.gold) or nil
             else table.insert(queue,timer and math.min(2,#queue+1) or 1,a) end      -- next, before any advice that waits
         end
     end
     advance()
+end
+-- Mail from the auction house came while you were offline: told once at login, with a bonk when it is surely a sale.
+function UI.Away(s)
+    if not db.onSOLD then return end
+    if s.sure then bellRing() end
+    if not db.alerts then return end
+    local gold = s.gold and L.Money(s.gold)
+    local a = {sig=s.sure and "SOLD" or nil,id=s.id,title=s.name or s.sure and "Something sold" or "Auction house mail",tab=s.id and 1 or 7,
+        t=now(),h=db.house,who=whose,letter=true,big=gold and "+" .. gold,what=gold and "for you"}
+    a.reason = s.text .. "\nPick it up at a mailbox."
+    remember(a)
+    table.insert(queue,timer and math.min(2,#queue+1) or 1,a)
+    advance()
+end
+-- At the mailbox you see it yourself: that alert goes, and what sold is only written in the list of alerts.
+function UI.Mailbox()
+    for j = #queue,1,-1 do
+        if queue[j].letter then
+            if queue[j].note then queue[j].note.seen = true end
+            if j == 1 and timer then dismiss() else table.remove(queue,j) end
+        end
+    end
+    UI.Bell()
+end
+function UI.Collected(list)
+    if not db.onSOLD then return end
+    for _,s in ipairs(list) do
+        local a = {sig="SOLD",title=s.name,tab=7,t=now(),h=db.house,reason="Sold for " .. L.Money(s.gold) .. " while you were away."}
+        remember(a)
+        a.note.seen = true
+    end
+    UI.Bell()
 end
 -- The scan bar, again and again while the auction house is open.
 function UI.Progress()

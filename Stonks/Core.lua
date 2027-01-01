@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.11"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.12"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -534,22 +534,44 @@ local function listings()
     local player, ah = whoami(), C_AuctionHouse
     if not player or not inCity() or not ah or not ah.GetNumOwnedAuctions
         or not ah.GetOwnedAuctionInfo then return end
-    local n, a = {}, {}
+    local n, a, gone, t = {}, {}, nil, now()
     for j = 1, ah.GetNumOwnedAuctions() or 0 do
         local info = ah.GetOwnedAuctionInfo(j)
         local id = info and info.itemKey and info.itemKey.itemID
-        if id and info.status ~= 1 then                     -- 1 means sold
+        if id and info.status == 1 then gone = true         -- sold, and its gold is still on its way
+        elseif id then
             n[id] = (n[id] or 0) + (info.quantity or 1)
-            if info.auctionID then a[info.auctionID] = {id, info.quantity or 1, info.buyoutAmount} end
+            if info.auctionID then a[info.auctionID] = {id, info.quantity or 1, info.buyoutAmount, info.timeLeftSeconds and t + info.timeLeftSeconds or nil} end
         end
     end
-    db.listed[player] = {t=now(), n=n, a=a}
+    db.listed[player] = {t=t, n=n, a=a, s=gone}
     debounce("listings", 0.5)
 end
 
 -- Something of yours sold. The game says so wherever you are, in up to two ways for the same sale, so each way is counted and only the
--- longest count is told. What sold while you were offline is found in the mailbox (P.Inbox).
+-- longest count is told. What sold while you were offline is told at login (letters).
 local heard, pattern = {}, nil
+-- At login the game knows who your unread letters are from, not what is in them. More from the auction house than when this character left
+-- means something happened meanwhile. Letters that were already waiting then are no news.
+local arriving = false
+local function letters(last)
+    local player = whoami()
+    local n = player and P.Letters()
+    if not n then return end
+    local old = db.post[player]
+    if arriving then
+        if type(old) == "number" and n > old then
+            local what = P.Away(player)
+            if what then
+                local i = what.id and data and data.items[what.id]
+                what.name = i and i.n or what.id and C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(what.id) or nil
+                UI.Away(what)
+            end
+        elseif not last then return end
+        arriving = false
+    end
+    db.post[player] = n
+end
 local function sold(name, auction, way)
     local player = whoami()
     if type(name) ~= "string" or not player then return end
@@ -561,7 +583,7 @@ local function sold(name, auction, way)
     end
     h.t, h[way] = t, (h[way] or 0) + 1
     if h[way] <= h.told then return end
-    h.told = h[way]
+    h.told, arriving = h[way], false
     local mine = type(db.listed[player]) == "table" and db.listed[player] or nobody
     local entry, id = auction and mine.a and mine.a[auction], nil
     if entry then id = entry[1]
@@ -917,6 +939,7 @@ end
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 -- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
 ns.Changes = {
+    {"0.8.12", "Sold while you were away? You hear it at login."},
     {"0.8.11", "Bags your other characters use stay quiet too."},
     {"0.8.10", "No sell alerts for listed items or bags in use."},
     {"0.8.9", "Buy pop-ups only for real profit, 5g or more."},
@@ -1059,7 +1082,7 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
         self:UnregisterEvent(event)
         db = type(StonksDB) == "table" and StonksDB or {}
         StonksDB = db
-        for k,v in pairs({watch={},mine={},last={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={},opened={},news={},sold={},told={}}) do
+        for k,v in pairs({watch={},mine={},last={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={},opened={},news={},sold={},told={},post={},senders={}}) do
             if type(db[k]) ~= type(v) then db[k] = v end
         end
         for k,v in pairs(ns.Defaults) do
@@ -1084,10 +1107,13 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
             "AUCTION_HOUSE_BROWSE_RESULTS_ADDED","OWNED_AUCTIONS_UPDATED","MAIL_INBOX_UPDATE","TRADE_SKILL_SHOW",
             "TRADE_SKILL_LIST_UPDATE","AUCTION_HOUSE_SHOW","COMMODITY_SEARCH_RESULTS_UPDATED","ITEM_SEARCH_RESULTS_UPDATED",
             "COMMODITY_PRICE_UPDATED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_CANCELED",
-            "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION","CHAT_MSG_SYSTEM"}) do pcall(self.RegisterEvent, self, name) end
+            "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION","CHAT_MSG_SYSTEM","UPDATE_PENDING_MAIL","MAIL_SHOW","MAIL_CLOSED"}) do pcall(self.RegisterEvent, self, name) end
     elseif event == "PLAYER_ENTERING_WORLD" and not started then
         started = true
         begin(arg == true)                                  -- a real login, not a /reload
+        arriving = arg == true
+        for _, s in ipairs({1, 3, 6, 12}) do C_Timer.After(s, function() letters() end) end     -- the game may need a moment to know about the mail
+        C_Timer.After(20, function() letters(true) end)
         C_Timer.After(6, function()
             ready = true
             recompute()
@@ -1115,14 +1141,21 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
         if dirty then recompute() end
     elseif event == "PLAYER_REGEN_DISABLED" then UI.Combat(true)
     elseif event == "OWNED_AUCTIONS_UPDATED" then listings()
+    elseif event == "UPDATE_PENDING_MAIL" then letters()
+    elseif event == "MAIL_SHOW" then
+        arriving = false
+        UI.Mailbox()
+    elseif event == "MAIL_CLOSED" then C_Timer.After(1, function() letters() end)
     elseif event == "AUCTION_HOUSE_AUCTION_CREATED" or event == "AUCTION_CANCELED" then
+        local mine = db.listed[whoami() or ""]
+        if mine and event == "AUCTION_HOUSE_AUCTION_CREATED" then mine.open = true end      -- until the list is read again
         if scan then scan.mine = GetTime() + 3 end          -- after the last one, when a whole bag is listed
     elseif event == "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION" then notified(arg, msg, channel)
     elseif event == "CHAT_MSG_SYSTEM" then told(arg)
     elseif event == "MAIL_INBOX_UPDATE" then
         local read, away = P.Inbox(whoami())
         if read then
-            if away then UI.Sold(away, true) end
+            if away then UI.Collected(away) end
             debounce("mail", 0.5)
             chores()
         end

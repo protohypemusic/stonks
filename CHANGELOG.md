@@ -1,5 +1,10 @@
 # Changes
 
+## 0.8.12, January 1, 2027
+- Something sold while you were offline? Stonks now tells you when you log in, with the bonk. The game does not say what is in your mail before you open it, so Stonks names the item only when it was your one listing.
+- Opening your mailbox no longer sets off a sale alert. What sold is still written in the list of alerts.
+- The list of alerts no longer keeps old sell advice for things you have none of to sell, like a bag one of your characters is using.
+
 ## 0.8.11, January 1, 2027
 - A reagent bag that one of your other characters is using no longer gives a sell or hold alert either.
 

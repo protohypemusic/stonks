@@ -172,13 +172,14 @@ function P.Listed(player, id)
     return tsm.ah[id] and tsm.ah[id][player] or 0
 end
 
+local function t0(t) return now() - (t or 0) end           -- how long ago
 -- The open mailbox: what is waiting in it, and what auctions won cost. A purchase is known by its item, price and expiry,
--- so the same mail is never counted twice. Sales that were not told when they happened come back as a list, once each.
+-- so the same mail is never counted twice. Sales that were not told when they happened come back as a list, once each, for the alert list.
 function P.Inbox(player)
     if not player or not GetInboxNumItems or not GetInboxHeaderInfo then return false end
     local waiting, wins, sales = {}, {}, {}
     for j = 1, GetInboxNumItems() or 0 do
-        local _, _, _, _, _, cod, daysLeft, itemCount = GetInboxHeaderInfo(j)
+        local _, _, from, _, _, cod, daysLeft, itemCount = GetInboxHeaderInfo(j)
         local first, total = nil, 0
         if itemCount and itemCount > 0 and (cod or 0) == 0 then
             for a = 1, ATTACHMENTS_MAX_RECEIVE or 16 do
@@ -192,6 +193,7 @@ function P.Inbox(player)
         end
         if GetInboxInvoiceInfo then
             local kind, name, _, bid, _, _, cut = GetInboxInvoiceInfo(j)
+            if kind and type(from) == "string" and not (issecretvalue and issecretvalue(from)) then db.senders[from] = true end     -- what the auction house is called here
             if kind == "seller" and type(name) == "string" and bid and bid > 0 then
                 sales[#sales+1] = {m=name:gsub("%s*%(%d+%)$", ""), b=bid, g=bid-(cut or 0), x=math.floor(now() + (daysLeft or 30) * 86400)}
             end
@@ -221,6 +223,42 @@ function P.Inbox(player)
     end
     if added then P.Changed() end
     return true, P.Sales(player, sales)
+end
+-- Unread letters from the auction house, as far as the game tells away from a mailbox: it only names the latest three senders.
+-- Nil when it does not say.
+function P.Letters()
+    if not HasNewMail or not GetLatestThreeSenders then return nil end
+    local some = HasNewMail()
+    if issecretvalue and issecretvalue(some) then return nil end
+    if not some then return 0 end
+    local n = 0
+    for _, from in pairs({GetLatestThreeSenders()}) do
+        if issecretvalue and issecretvalue(from) then return nil end
+        if type(from) == "string" and (db.senders[from] or from:find("Auction House", 1, true)) then n = n + 1 end
+    end
+    return n
+end
+-- A letter from the auction house came while this character was offline. What can it be? {sure, id, gold, text}, or nil when nothing was listed.
+-- It is surely a sale when no listing can have run out yet and no gold of an earlier sale was still on its way.
+function P.Away(player)
+    local mine = type(db.listed[player]) == "table" and db.listed[player] or nil
+    local t, over, earlier, n, only = now(), not mine, mine and mine.s and t0(mine.t) < 259200, 0, nil
+    for _, x in ipairs(type(db.told[player]) == "table" and db.told[player] or {}) do
+        if t0(x.t) < 259200 then earlier = true end
+    end
+    if mine then
+        local soon = (mine.t or 0) + 43200                  -- the shortest auction runs twelve hours
+        if mine.open and soon <= t then over = true end
+        for _, e in pairs(mine.a or {}) do
+            n, only = n + 1, e
+            if (e[4] or soon) <= t then over = true end
+        end
+        if n == 0 and not mine.open and not earlier then return nil end
+    end
+    if earlier then return {text="Gold from something you sold, or a new sale."} end
+    if over then return {text="Something sold while you were away, or ran out and came back to you."} end
+    if n ~= 1 or mine.open then return {sure=true, text=n > 1 and not mine.open and "At least one of your " .. n .. " listings sold while you were away." or "It sold while you were away."} end
+    return {sure=true, id=only[1], gold=only[2] == 1 and (only[3] or 0) > 0 and only[3] * 0.95 or nil, text="It sold while you were away."}
 end
 -- A sale was told the moment it happened, so its mail is no news any more.
 function P.Told(player, name)
