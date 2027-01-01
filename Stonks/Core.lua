@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.9"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.10"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -90,6 +90,7 @@ local function slipping(id, i, paid)
     return h.slow >= 2
 end
 
+local BAGS = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag or 4       -- the last bag you carry: the reagent bag has a slot of its own
 -- What the character being played has on, and what is soulbound and so can never be sold: {item: how many}
 local function gear()
     local worn, stuck, bound = {}, {}, {}
@@ -104,9 +105,9 @@ local function gear()
             if place and isBound and isBound(place) or ok and (kind == 1 or kind == 2) then stuck[id] = true end
         end
     end
-    soulbound(0, 4, bound)
+    soulbound(0, BAGS, bound)
     local slotOf = C_Container and C_Container.ContainerIDToInventoryID
-    for bag = 1, 4 do                                       -- the bags in use are counted by the game too, but they are not for sale
+    for bag = 1, BAGS do                                     -- the bags in use are counted by the game too, but they are not for sale
         local ok, slot = pcall(slotOf or type, bag)
         local id = ok and type(slot) == "number" and GetInventoryItemID and GetInventoryItemID("player", slot)
         if id then bound[id] = (bound[id] or 0) + 1 end
@@ -180,6 +181,17 @@ end
 function ns.Scored() return data and data.R ~= nil end
 -- What stands out today, picked from every item once per price file: far over or under the usual price, and where most gold changes hands.
 local market, latest = {}, {}
+local worked = false                                        -- nothing is known before the first look
+-- What an item is right now, for alerts that waited in line: nil when it is none of your business any more, false when nothing is known yet.
+function ns.Now(id)
+    if not worked then return false end
+    return latest[id]
+end
+-- A sell alert that was never shown doesn't count as told.
+function ns.Untell(id)
+    local told = db.tips and db.tips[whoami() or ""]
+    if told then told[id] = nil end
+end
 local function movers()
     if market.of == data and market.least == db.least then return market end
     local all = {}
@@ -289,7 +301,7 @@ local function recompute()
         if atBank then                                      -- the bank can only be read while it is open, so remember it
             local kept = {}
             soulbound(-1, -1, kept)
-            soulbound(5, 13, kept)
+            soulbound(BAGS + 1, 13, kept)
             db.bankbound[player] = kept
         end
     end
@@ -417,7 +429,7 @@ local function recompute()
     for _, row in ipairs(tape) do list(row) end             -- the Market tab: the ticker's picks, then what else stands out, then the watched ones
     for _, id in ipairs(market) do list(rows[id]) end
     for _, id in ipairs(watch) do list(rows[id]) end
-    latest = rows
+    latest, worked = rows, true
     local deck, order = {}, {BUY=1, SELL=2, HOLD=3, LISTED=4}
     for id in pairs(Season.cards) do if rows[id] then deck[#deck+1] = rows[id] end end
     table.sort(deck, function(a, b)                         -- buys, then yours, then the nearest to a good price, then the suit that rises fastest
@@ -447,8 +459,20 @@ local function recompute()
         if old.sig == "BUY" and old.t and t - old.t < 21600 and (not current[id] or current[id].sig == "WAIT") then current[id] = old end
     end
     local ids, wanted = {}, {}
+    db.tips = db.tips or {}
+    local told = db.tips[player or ""] or {}                -- sell tips this character got in the last six hours
+    db.tips[player or ""] = told
+    for _, all in pairs(db.tips) do
+        for id, x in pairs(all) do if t - x.t > 21600 then all[id] = nil end end
+    end
     for _, id in ipairs(L.Alerts(current, db.last)) do
         wanted[id] = true
+        local now, x = current[id], told[id]
+        if now.sig == "SELL" and rows[id].listed[player or ""] then small[id] = true      -- some of it is up already: you know
+        elseif now.sig == "SELL" and x and now.p * 5 < x.p * 6 then small[id], now.p = true, x.p      -- told: a price that hops around is no news, 20% more is
+        elseif now.sig == "HOLD" and x then                 -- a real fall is worth telling, and then so is the way back up
+            if now.p >= x.p * 0.7 then small[id] = true else told[id] = nil end
+        elseif now.sig == "SELL" and db.onSELL and db.alerts then told[id] = {t=t, p=now.p} end
         if db["on" .. current[id].sig] and not small[id] then ids[#ids+1] = id end
     end
     for id, row in pairs(current) do                        -- keep the price of the last alert, so a slow climb still counts
@@ -893,6 +917,7 @@ end
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 -- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
 ns.Changes = {
+    {"0.8.10", "No sell alerts for listed items or bags in use."},
     {"0.8.9", "Buy pop-ups only for real profit, 5g or more."},
     {"0.8.8", "No more buy tips for Writs: they made no gold."},
     {"0.8.7", "You now see what changed after each update."},

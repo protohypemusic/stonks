@@ -1,5 +1,10 @@
 # Changes
 
+## 0.8.10, January 1, 2027
+- Alerts that waited in line are checked again before they show. List an item, and its sell alert is gone, also when it is on screen already.
+- A sell alert is told once in six hours instead of again and again when the price hops around. It comes back sooner when the price is 20% higher.
+- The reagent bag you are using no longer counts as something to sell. A spare one still does.
+
 ## 0.8.9, January 1, 2027
 - Buy pop-ups only appear when the buy could make at least the smallest profit in your settings (5g unless you changed it), also on characters with little gold. Smaller buys stay in the Buy tab.
 - Buy pop-ups say how many to buy, what that costs and what it could make.

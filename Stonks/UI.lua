@@ -1302,10 +1302,29 @@ local function dismiss()
     table.remove(queue,1)
     advance()
 end
-local HUES = {BUY="green",SOLD="green",SELL="red"}
 local function waiting()                                    -- how many alerts stand in line behind this one
     toast.more:SetText(#queue > 1 and "+" .. #queue-1 .. " more" or "")
 end
+-- Alerts wait in line, and things change: listed, bought, or the price moved on. What is no longer true is not told.
+local advice = {BUY=true,SELL=true,HOLD=true}
+local function stale(t)
+    if not t.id or not advice[t.sig or ""] or t.live or t.test then return false end
+    local r = ns.Now(t.id)
+    return r ~= false and (not r or r.sig ~= t.sig or t.sig == "SELL" and r.listed[whose or ""] ~= nil)
+end
+local function prune()
+    for j = #queue,1,-1 do
+        local t = queue[j]
+        if stale(t) then
+            if t.note then t.note.seen = true end
+            if t.sig == "SELL" and not t.shown then ns.Untell(t.id) end
+            if j == 1 and timer then dismiss() else table.remove(queue,j) end
+        end
+    end
+    if timer then waiting() end
+    UI.Bell()
+end
+local HUES = {BUY="green",SOLD="green",SELL="red"}
 local function dress(t)                                     -- fills the card in and makes it as tall as its text
     toast.hue = HUES[t.sig] or "glow"
     toast.edge:SetVertexColor(rgb(C[toast.hue]))
@@ -1932,6 +1951,7 @@ function UI.Update(newLists,ticker,sums,player,people2)
     me = player
     buyer = db.who ~= "" and profiles[db.who] and profiles[db.who].g and db.who or player
     populate(ticker)
+    prune()
     if window:IsShown() then                                -- a closed window catches up when it opens
         arrange()
         requote()
