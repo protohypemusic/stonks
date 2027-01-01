@@ -114,6 +114,26 @@ local function card(id, i, season, now)
     if mine <= 0.92 then return done("Falling", "Down " .. pct .. "% in 3 days") end
     done("Steady", "About the same as 3 days ago")
 end
+-- Cards with a known worth: the price decides, not the trend. On the same 52 days, after the December Faire crash, paying no more than the
+-- most was ahead five days later 83 to 100 times in 100. Paying over a quarter more was ahead less than half the time. The prices were
+-- chosen looking back at those days, so expect less from new ones.
+local trust = {"Speculative", "Medium", "High"}
+local function priced(id, i, season, now)
+    local worth = season.guide and season.guide[id]
+    if not worth then return end
+    i.strong, i.most, i.trust, i.sure = worth[1] * 10000, worth[2] * 10000, trust[worth[3]], worth[3]
+    i.b, i.ok, i.r, i.g = i.most, nil, nil, nil
+    if i.p > i.most then
+        i.doing = i.p <= i.most * 1.15 and "Close" or "Too expensive"
+        i.why = (i.p <= i.most * 1.15 and "Almost cheap enough" or "Too expensive now") .. ". Worth up to " .. L.Money(i.most)
+        return
+    end
+    i.doing = i.p <= i.strong and "Strong buy" or "Fair price"
+    i.why = i.p <= i.strong and "Strong buy, under " .. L.Money(i.strong) or "Fair price, worth up to " .. L.Money(i.most)
+    if now >= season.lastBuy and now < season.buyAgain then i.why = "No card buys until " .. L.Day(season.buyAgain) .. ": they crash after the Faire" return end
+    i.r, i.ok = floor(math.max(math.min(i.v, i.most) * 1.25, i.v * 0.98)), 1
+    i.g = floor(math.max(1, math.min(3, 0.15 * (i.q or 0), 0.5 * (i.f or 0))))
+end
 -- How often buys of each grade made money: first what the test found, then corrected by what really happened on this auction house in the
 -- last three weeks. The updater counts that again with every price update.
 local grades = {{0.82, 0}, {0.62, 0}, {0.51, 0}}
@@ -153,6 +173,7 @@ function L.Study(id, i, season, now)
         i.k, i.t = "card", usual(i.H, 2, 15, 7)
         if now < season.faireEnds then i.d = season.sellBy end
         card(id, i, season, now)
+        priced(id, i, season, now)
         return i
     end
     local faire, top = season.faire[id], i.v
@@ -309,6 +330,7 @@ end
 function L.Risk(i)
     if i.k == "card" then
         if not i.ok then return nil end
+        if i.sure == 1 then return "Gamble", "There were few sales to judge this card by, and cards crash after the Faire", 2 end
         return "Riskier", "Cards like this reached the relist price 8 to 9 times in 10, but they crash after the Faire", 1
     end
     if not i.zs then return nil end

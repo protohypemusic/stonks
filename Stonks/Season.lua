@@ -18,6 +18,10 @@ ns.Season = {
     lastBuy = opens - day,                                  -- the card rules need five days to pay off
     sellBy = opens + 4 * day,
     buyAgain = opens + 9 * day,
+    -- What these cards are worth paying, from a review of their past sales on US PvP (December 31, 2026): a strong buy up to the first
+    -- price, never more than the second, and how sure that is (3 high, 2 medium, 1 speculative). In gold. Prices move on, so it runs out.
+    prices = {till=1802649600, [19258]={35,42,3}, [19268]={17,21,2}, [19271]={25,30,2}, [19263]={15,18,2}, [19275]={28,35,1}, [19272]={28,35,1},
+        [19270]={22,27,1}, [19269]={28,34,1}, [19274]={28,34,1}},
     faire = faire,
     faireOpens = opens,
     faireEnds = opens + 7 * day,

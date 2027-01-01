@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.0"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.1"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -404,8 +404,10 @@ local function recompute()
     latest = rows
     local deck, order = {}, {BUY=1, SELL=2, HOLD=3, LISTED=4}
     for id in pairs(Season.cards) do if rows[id] then deck[#deck+1] = rows[id] end end
-    table.sort(deck, function(a, b)                         -- buys, then yours, then the suit that rises fastest
+    table.sort(deck, function(a, b)                         -- buys, then yours, then the nearest to a good price, then the suit that rises fastest
         local x, y = order[a.sig] or 5, order[b.sig] or 5
+        if x ~= y then return x < y end
+        x, y = a.i.most and a.i.p / a.i.most or 1e9, b.i.most and b.i.p / b.i.most or 1e9
         if x ~= y then return x < y end
         x, y = Season.trend[a.i.suit] or 0, Season.trend[b.i.suit] or 0
         if x ~= y then return x > y end
@@ -838,6 +840,7 @@ local function begin(login)
         db.region = GetCurrentRegion and GetCurrentRegion() == 3 and "eu" or "us"
     end
     if house then shelve(house) end
+    Season.guide = (house == "A-horde" or house == "A-alliance") and db.region == "us" and now() < Season.prices.till and Season.prices or nil
     data = load(Stonks_Prices, house)
     L.Score(data and data.R)
     Season.trend = data and L.Suits(data.items, Season) or {}

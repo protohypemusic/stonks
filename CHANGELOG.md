@@ -1,5 +1,9 @@
 # Changes
 
+## 0.8.1, December 31, 2026
+- Cards tab: nine Darkmoon cards now have a strong buy price, the most worth paying and how sure that is, from a review of past sales. Above that price Stonks says wait, however fast the card is rising. US PvP realms only for now. Other realms and cards work as before.
+- Fixed: the Cards tab gave an error before any prices had arrived.
+
 ## 0.8.0, December 31, 2026
 - Live deals. Open the auction house in a big city and Stonks checks what sells well, usually 100 to 200 items, again and again while it is open. When something is listed at least 25% under its usual price, it tells you how many to buy, what to pay at most, what to relist them for and what that makes.
 - It looks at the real listings: how many there are at each price, and what is left after you buy.

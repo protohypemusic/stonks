@@ -4,7 +4,7 @@ ns.UI = UI
 local MEDIA = "Interface\\AddOns\\" .. addon .. "\\Media\\"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local db, bar, clip, belt, window, age, summary, headings, empty, note, thumb, toast, quote, picker, menu, footer, options, gauge, scanner, beacon, bell, clearer
-local tabs, rows, pool, bars, lists = {}, {}, {}, {}, {{},{},{},{}}
+local tabs, rows, pool, bars, lists = {}, {}, {}, {}, {{},{},{},{},{}}
 local totals, people, profiles, traders = {}, {}, {}, {}
 local wide, me, buyer, tape = {}, nil, nil, {}
 local selected, offset, distance, span, picked = 1, 0, 0, 0, nil
@@ -263,6 +263,8 @@ local function showQuote(r)
         local text = ""
         for _,s in ipairs(r.stats) do text = text .. pair(s[1],s[2]) end
         quote.stats:SetText(text)
+    elseif i.most and r.owned == 0 then
+        quote.stats:SetText(pair("Strong buy",money(i.strong)) .. pair("Most to pay",money(i.most)) .. pair("Confidence",i.trust))
     elseif r.owned > 0 and i.c then
         quote.stats:SetText(pair("Own",own) .. pair("Paid",money(i.c)) ..
             pair("Break even",money(L.BreakEven(i.c))) .. pair("Profit",gain(r.profit)))
@@ -314,6 +316,8 @@ local columns = {
     {{"Signal",60},{"Item",196},{"Pay up to",84},{"How many",68},{"Costs",84},{"Relist at",84},{"Could make",92}},
     {{"Signal",60},{"Item",196},{"What happened",336,true},{"When",76}}
 }
+-- The Cards tab on a realm where it is known what the cards are worth.
+local trends, worths = columns[5], {{"Signal",60},{"Item",168},{"Cheapest",80},{"Strong buy",78},{"Most to pay",86},{"Confidence",86},{"Doing",110}}
 local function width(j,col) return col[2] + (j == 2 and W-700 or 0) end      -- a wider window gives the room to the names
 -- What each heading sorts by. Text starts A to Z, numbers start biggest first.
 local rank = {SELL=1,BUY=2,HOLD=3,LISTED=4,EQUIPPED=5,WAIT=6}
@@ -338,6 +342,9 @@ local sorts = {
     ["3 days"]=function(r) return r.i.mv end,
     Listed=function(r) return r.i.q end,
     Doing=function(r) return r.i.doing end,
+    ["Strong buy"]=function(r) return r.i.strong end,
+    ["Most to pay"]=function(r) return r.i.most end,
+    Confidence=function(r) return r.i.sure end,
     ["Past dips"]=function(r) return r.i.won and r.i.won/(r.i.won+r.i.lost) end
 }
 local function textual(name) return name == "Signal" or name == "Way" or name == "Risk" or name == "Item" or name == "Held by" or name == "Doing" end
@@ -488,6 +495,10 @@ local function paint(f,r)
             values[3],values[4] = tint(r.news.seen and C.dim or C.text,r.reason),tint(C.dim,ago(r.ts))
         elseif selected == 6 then
             values[3],values[4],values[5],values[6],values[7] = money(r.top),r.n,money(r.cost),money(r.relist),gain(r.could)
+        elseif selected == 5 and columns[5] == worths then
+            values[4],values[5] = money(i.strong),money(i.most or i.ok and i.b)
+            values[6] = i.trust and tint(i.sure == 3 and C.green or i.sure == 2 and C.amber or C.dim,i.trust) or tint(C.dim,"-")
+            values[7] = tint(r.sig == "BUY" and C.green or i.doing == "Just jumped" and C.red or (i.doing == "More listed" or i.doing == "Close") and C.amber or C.dim,i.doing or "-")
         elseif selected == 5 then
             local n = i.mv and math.floor(math.abs(i.mv)*100+0.5)
             values[4] = not n and tint(C.dim,"-") or n < 8 and tint(C.dim,"steady") or tint(i.mv > 0 and C.green or C.red,(i.mv > 0 and "+" or "-") .. n .. "%")
@@ -1577,6 +1588,7 @@ function UI.House(name,problem,ask)
 end
 function UI.Update(newLists,ticker,sums,player,people2)
     UI.status = nil
+    columns[5] = ns.Season.guide and worths or trends
     lists, totals, people, profiles, traders = newLists, sums, {}, people2, {}
     for _,who in ipairs({player or "",db.who}) do           -- with nothing worth listing it is still that character's page, not everyone's
         if who ~= "" and profiles[who] and not sums[who] then sums[who] = {value=0,paid=0,profit=0} end
