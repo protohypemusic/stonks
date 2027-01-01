@@ -319,7 +319,7 @@ local function showQuote(r)
         quote.stats:SetText(pair("Own",own) .. pair("Paid",money(i.c)) ..
             pair("Break even",money(L.BreakEven(i.c))) .. pair("Profit",gain(r.profit)))
     else
-        quote.stats:SetText((r.owned > 0 and pair("Own",own) or "") .. pair("Buy under",money(i.b)) ..
+        quote.stats:SetText((r.owned > 0 and pair("Own",own) or "") .. (i.writ and "" or pair("Buy under",money(i.b))) ..
             pair("Relist up to",money(i.r)) .. pair("Usual",money(i.t)))
     end
     chart(r.id)

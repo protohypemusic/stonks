@@ -1,5 +1,8 @@
 # Changes
 
+## 0.8.8, January 1, 2027
+- No more buy tips for Craftsman's Writs and Sealed Writs. On four weeks of past prices buying them made next to nothing or lost gold. If you own one, Stonks still tells you when to sell.
+
 ## 0.8.7, January 1, 2027
 - After an update, a card tells you which version is live now and what changed. Type /stonks new to see it again.
 - Alerts keep clear of the ticker and the scan bar when they move out of the way.

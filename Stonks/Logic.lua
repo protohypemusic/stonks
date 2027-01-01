@@ -53,6 +53,8 @@ end
 
 local trade = {[0]=true, [1]=true, [3]=true, [5]=true, [7]=true, [9]=true, [15]=true}
 local gear = {[2]=true, [4]=true, [11]=true}              -- weapons, armor and quivers: only the Safe ones made gold on past prices
+-- Writs are no buys: over four weeks of past prices the Craftsman's ones made next to nothing and the Sealed ones lost gold. Selling one is fine.
+function L.Writ(i) return i.n and (i.n:find("^Craftsman's Writ") or i.n:find("^Sealed .+ Writ$")) and true or false end
 -- Could this be a buy at all? A quick test, so most of the price file is never looked at closely.
 function L.Cheap(i, price)
     return price <= math.max(i.v, i.e or 0) * 0.98 * 0.95 / 1.1
@@ -221,6 +223,7 @@ function L.Study(id, i, season, now)
             if i.zs and L.Points(i) >= 5 then i.ok = nil end
         end
     end
+    if L.Writ(i) then i.ok, i.b, i.writ = nil, nil, 1 end
     local g = L.Grade(i)
     if gear[i.z] and i.ok and g ~= 1 then i.ok, i.gear = nil, 1 end
     if g and i.ok and grades[g][2] >= 60 and grades[g][1] < 0.45 then i.ok, i.off = nil, 1 end      -- this grade keeps losing here lately
@@ -265,6 +268,7 @@ function L.Signal(i, owned, now)
         if L.Buy(i) then return "BUY", i.why .. ". Relist up to " .. L.Money(i.r) end
         return "WAIT", i.ok and i.why .. ". Buy under " .. L.Money(i.b) or i.why or "Not enough prices yet to say"
     end
+    if i.writ then return "WAIT", "Not worth buying. Writs made next to nothing on past prices" end
     local reason = i.b and "Buy under " .. L.Money(i.b) or "No buy price"
     if i.fl and i.b and i.p <= i.b then return "WAIT", "Many more listed than usual, may fall further" end
     if i.bad and not i.ok and i.b and i.p <= i.b then return "WAIT", "Cheap, but it paid off only " .. i.won .. " of " .. i.won + i.lost .. " times before" end
@@ -389,7 +393,7 @@ end
 function L.Most(i) return math.max(1, math.min(100, floor(0.25 * (i.f or 0)))) end
 -- Is it worth looking at live? "Potential" is what the biggest sensible buy would make at 25% off.
 function L.Hunted(i, card, always)
-    if i.v < 100 or not always and ((i.a or 0) < (card and 25 or SELLS) or (i.f or 0) < (card and 1 or 8)) then return nil end
+    if i.v < 100 or L.Writ(i) or not always and ((i.a or 0) < (card and 25 or SELLS) or (i.f or 0) < (card and 1 or 8)) then return nil end
     local usually = normal(i)
     return usually and usually * 0.18 * L.Most(i), usually
 end
@@ -398,7 +402,7 @@ end
 -- two days later 94 times in 100, or 83 when far more was listed than usual, so then the player is told to be quick.
 function L.Deal(i, levels, gold, share, least)
     local usually = normal(i)
-    if not usually or i.bad or not levels[1] or levels[1][1] > usually * 0.75 then return nil end
+    if not usually or i.bad or L.Writ(i) or not levels[1] or levels[1][1] > usually * 0.75 then return nil end
     local target, most = math.min(i.v * 0.98, usually), L.Most(i)
     local budget = gold and gold * share / 100
     local n, cost, best = 0, 0, nil
