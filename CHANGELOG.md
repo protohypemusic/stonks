@@ -1,5 +1,8 @@
 # Changes
 
+## 0.8.6, January 1, 2027
+- Resizing is smooth. The window follows your mouse when you drag its corner, rows slide in and out, and it settles when you let go. The size buttons in the settings glide to the new size.
+
 ## 0.8.5, January 1, 2027
 - When something you listed sells, you hear a bonk and see what sold. What sold while you were offline is told when you open your mailbox. You can switch it off under Alerts in the settings, and press Bonk there to hear it.
 - Anything you have up on the auction house leaves the ticker, and comes back if it doesn't sell. Stonks now looks up your listings by itself when you open the auction house.

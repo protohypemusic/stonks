@@ -29,6 +29,33 @@ local painted = {}                                          -- what to repaint w
 local W, H, TOP, QH, ROW = 700, 0, 114, 116, 24
 local TABS = TOP + QH
 local BODY = TABS + 28 + 24
+local deck, lines, tall, scrolls = nil, 10, 240, 0              -- what clips the rows, how many are drawn, how high they may stand, how far they scroll
+local live, runs, mover, easing = {}, {}, nil, false            -- sizes on screen right now, and the ones on their way
+-- Glides a size to its new value. Without a button press, or while nobody can see it, it is simply set.
+local function glide(key,to,seen,apply)
+    if not easing or not seen or not live[key] then
+        runs[key] = nil
+        if live[key] ~= to then
+            live[key] = to
+            apply(to)
+        end
+    elseif live[key] ~= to or runs[key] then
+        runs[key] = {from=live[key],to=to,t=0,apply=apply}
+        mover:Show()
+    end
+end
+local function step(_,elapsed)
+    for key,r in pairs(runs) do
+        r.t = math.min(1,r.t + math.min(elapsed,0.05)/0.2)
+        live[key] = r.t == 1 and r.to or r.from + (r.to-r.from)*(1-(1-r.t)^3)
+        if r.t == 1 then runs[key] = nil end
+        r.apply(live[key])
+    end
+    if not next(runs) then
+        mover:Hide()
+        UI.Anchor()
+    end
+end
 
 local function rgb(hex)
     return tonumber(hex:sub(1,2),16)/255, tonumber(hex:sub(3,4),16)/255, tonumber(hex:sub(5,6),16)/255
@@ -552,10 +579,24 @@ local function totalUp()
     if not trading() then picker.text:SetText(totals[db.who] and db.who ~= "" and L.First(db.who) or "All characters")
     elseif buyer and profiles[buyer] then picker.text:SetText(L.First(buyer) .. ", " .. money(profiles[buyer].g)) end
 end
+-- The rows stop above the line of text at the bottom, and the scroll mark follows the height.
+local function trim()
+    local room = tall - (note:IsShown() and ROW or 0)
+    deck:SetHeight(room)
+    thumb:SetShown(scrolls > 0)
+    if scrolls > 0 then
+        local top = selected == 6 and ROW or 0
+        room = room - top
+        local h = math.max(12,room*room/ROW/#shown)
+        thumb:SetHeight(h)
+        thumb:ClearAllPoints()
+        thumb:SetPoint("TOPRIGHT",window,"TOPRIGHT",-5,-BODY-top-(room-h)*offset/scrolls)
+    end
+end
 local function render()
     local list = shown
     local first = selected == 6 and 1 or 0                  -- the scan bar stands above the headings, so the rows start one lower
-    local count = (notes[selected] or first == 1) and db.n-1 or db.n
+    local count = (notes[selected] or first == 1) and lines-1 or lines
     headings:ClearAllPoints()
     headings:SetPoint("TOPLEFT",14,-(BODY-24+first*24))
     if gauge then gauge:SetShown(first == 1) end
@@ -604,13 +645,8 @@ local function render()
         local r = list[j+offset-first]
         if j > first and j <= count+first and r then paint(f,r) else f:Hide() end
     end
-    thumb:SetShown(limit > 0)
-    if limit > 0 then
-        local h = math.max(12,ROW*count*count/#list)
-        thumb:SetHeight(h)
-        thumb:ClearAllPoints()
-        thumb:SetPoint("TOPRIGHT",window,"TOPRIGHT",-5,-BODY-first*ROW-(ROW*count-h)*offset/limit)
-    end
+    scrolls = limit
+    trim()
 end
 -- Keep showing the picked item through price updates; otherwise the top row.
 local function requote(fresh)
@@ -904,6 +940,11 @@ local function buildWindow()
         end)
     end
     realms:Hide()
+    deck = stretch(box(window,0,BODY,W,tall),0)
+    deck:SetClipsChildren(true)
+    mover = CreateFrame("Frame")
+    mover:Hide()
+    mover:SetScript("OnUpdate",step)
     thumb = box(window,0,0,3,20)
     fill(thumb,"dim")
     window:EnableMouseWheel(true)
@@ -913,6 +954,10 @@ local function buildWindow()
     end)
     note = stretch(label(window,14,0,W-28,ROW,12,"Medium",nil,"amber"),28)
     footer = stretch(box(window,0,0,W,26),0)
+    footer:ClearAllPoints()
+    footer:SetPoint("BOTTOMLEFT",window,"BOTTOMLEFT",0,0)
+    note:ClearAllPoints()
+    note:SetPoint("BOTTOMLEFT",footer,"TOPLEFT",14,2)
     back(fill(footer,"panel"))
     label(footer,14,0,W-28,26,11,"Medium",nil,"dim"):SetText("Data by Umbral Market - umbralmarket.com/forever")
     footer.new = right(box(footer,0,0,236,20,"Button"),footer,30,3)
@@ -943,28 +988,36 @@ local function buildWindow()
         paintWith(function() line:SetVertexColor(rgb(C.dim)) end)
     end
     glow(grip,0.2)
+    -- The corner stays under the mouse the whole way; rows slide in and out below. Let go and it settles on a whole row.
     grip:SetScript("OnMouseDown",function()
+        local k = window:GetEffectiveScale()
         local x, y = window:GetLeft(), window:GetTop()
+        local cx, cy = GetCursorPosition()
+        local dx, dy = cx/k-window:GetRight(), cy/k-window:GetBottom()
         window:ClearAllPoints()                             -- hold the top left corner still
         window:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",x,y)
+        runs.w, runs.tall, grip.held = nil, nil, true
         grip:SetScript("OnUpdate",function()
-            local k = window:GetEffectiveScale()
-            local cx, cy = GetCursorPosition()
-            local w = math.max(700,math.min(1200,math.floor(cx/k-x+8)))
-            local n = math.max(5,math.min(24,math.floor((y-cy/k-BODY-28+ROW/2)/ROW)))
-            if w ~= db.w or n ~= db.n then
-                db.w, db.n = w, n
-                UI.Layout()
-            end
+            local a, b = GetCursorPosition()
+            live.w = math.max(700,math.min(1200,math.floor(a/k-dx-x+0.5)))
+            live.tall = math.max(5*ROW,math.min(24*ROW,math.floor(y-b/k+dy-BODY-28+0.5)))
+            UI.Fit()
         end)
     end)
-    grip:SetScript("OnMouseUp",function()
+    local function drop()
         grip:SetScript("OnUpdate",nil)
+        if not grip.held then return end
+        grip.held = false
+        db.w, db.n = live.w, math.floor(live.tall/ROW+0.5)
         save(window,"window")
+        easing = true
+        UI.Layout()
+        easing = false
         UI.Anchor()
         if options then options.refresh() end
-    end)
-    grip:SetScript("OnHide",function() grip:SetScript("OnUpdate",nil) end)
+    end
+    grip:SetScript("OnMouseUp",drop)
+    grip:SetScript("OnHide",drop)
 
     window.fade = window:CreateAnimationGroup()
     local fade = window.fade:CreateAnimation("Alpha")
@@ -974,13 +1027,36 @@ local function buildWindow()
     window:SetScript("OnShow",function() window.fade:Play() UI.Anchor() end)
 end
 
--- Fit everything to the chosen width and number of rows.
-function UI.Layout()
-    W, H = db.w, BODY + ROW*db.n + 28
+-- A wider window only moves the columns: no need to fill in every row again for that.
+local function columnsTo()
+    local function line(cells)
+        local x = 0
+        for j,col in ipairs(columns[selected]) do
+            local s, pad = cells[j], j == 2 and 26 or 0
+            s:SetPoint("TOPLEFT",x+pad,0)
+            s:SetWidth(width(j,col)-pad-4)
+            x = x + width(j,col)
+        end
+    end
+    line(headings.cells)
+    for _,f in ipairs(rows) do if f:IsShown() then line(f.cells) end end
+    local x = 0
+    for j,col in ipairs(columns[selected]) do
+        headings.sorts[j]:SetPoint("TOPLEFT",headings,"TOPLEFT",x,0)
+        headings.sorts[j]:SetWidth(width(j,col))
+        x = x + width(j,col)
+    end
+    if selected == 6 then UI.Progress() end
+end
+-- Make the window the size it has right now, in the middle of a drag or glide too.
+function UI.Fit()
+    local wider = W ~= math.floor(live.w+0.5)
+    W, tall = math.floor(live.w+0.5), math.floor(live.tall+0.5)
+    H = BODY + tall + 28
     window:SetSize(W,H)
-    for _,s in ipairs(wide) do s[1]:SetWidth(W-s[2]) end
-    for j=#rows+1,db.n do
-        local f = stretch(entry(window,14,BODY+(j-1)*ROW,W-28,ROW),28)
+    local n = math.ceil(tall/ROW)
+    for j=#rows+1,n do
+        local f = stretch(entry(deck,14,(j-1)*ROW,W-28,ROW),28)
         if j%2 == 1 then
             local stripe = fill(f,"row")
             stripe:SetAlpha(db.alpha/100)
@@ -996,11 +1072,28 @@ function UI.Layout()
         end)
         rows[j] = f
     end
-    note:ClearAllPoints()
-    note:SetPoint("TOPLEFT",14,-BODY-ROW*(db.n-1))
-    footer:ClearAllPoints()
-    footer:SetPoint("TOPLEFT",0,26-H)
-    if window:IsShown() then render() end
+    if wider or not window.fitted then
+        window.fitted = true
+        for _,s in ipairs(wide) do s[1]:SetWidth(W-s[2]) end
+    end
+    if n ~= lines then
+        lines = n
+        if window:IsShown() then render() end
+    elseif wider then
+        columnsTo()
+    end
+    trim()
+end
+-- Fit everything to the chosen width and number of rows.
+function UI.Layout()
+    local n = math.max(5,math.min(24,math.floor(db.n)))
+    live.w, live.tall = live.w or W, live.tall or n*ROW
+    glide("w",math.max(700,math.min(1200,db.w)),window:IsShown(),UI.Fit)
+    glide("tall",n*ROW,window:IsShown(),UI.Fit)
+    if not easing then
+        UI.Fit()
+        if window:IsShown() then render() end
+    end
 end
 
 local BH, LOGO = 30, 104
@@ -1050,7 +1143,7 @@ end
 local function populate(all)
     tape = all or tape
     if not db.ticker then return end
-    local x, used, view, list = 0, 0, db.tickw-LOGO, tape
+    local x, used, view, list = 0, 0, math.max(db.tickw,live.tickw or 0)-LOGO, tape
     if db.show ~= "All" then
         list = {}
         for _,r in ipairs(tape) do
@@ -1510,6 +1603,13 @@ local function rescale(f,key,percent)
     f:SetScale(new)
     place(f,key)
 end
+local function resize(f,key,was,percent)
+    if db[was] == nil then db[was] = 100 end
+    f:SetScale(db[was]/100)                                 -- the scale the saved position was made in
+    rescale(f,key,percent)
+    db[was] = percent
+    place(f,key)
+end
 -- Make the screen match the settings. Runs at login and after every change.
 function UI.Settings()
     between("scale",60,150) between("alpha",40,100) between("w",700,1200) between("n",5,24)
@@ -1518,28 +1618,17 @@ function UI.Settings()
     if db.show ~= "Mine" and db.show ~= "Buy / Sell" then db.show = "All" end
     if db.risk ~= "No gambles" and db.risk ~= "Safe only" then db.risk = "All" end
     db.n, db.w = math.floor(db.n), math.floor(db.w)
-    if window.sized ~= db.scale then
-        window.sized = db.scale
-        if db.scaled == nil then db.scaled = 100 end
-        window:SetScale(db.scaled/100)                      -- the scale the saved position was made in
-        rescale(window,"window",db.scale)
-        db.scaled = db.scale
-        place(window,"window")
-    end
-    if bar.sized ~= db.tickscale then
-        bar.sized = db.tickscale
-        if db.tickscaled == nil then db.tickscaled = 100 end
-        bar:SetScale(db.tickscaled/100)
-        rescale(bar,"ticker",db.tickscale)
-        db.tickscaled = db.tickscale
-        place(bar,"ticker")
-    end
+    glide("scale",db.scale,window:IsShown(),function(v) resize(window,"window","scaled",v) end)
+    glide("tickscale",db.tickscale,bar:IsShown(),function(v) resize(bar,"ticker","tickscaled",v) end)
     window.back:SetAlpha(db.alpha/100)
     for _,tex in ipairs(backs) do tex:SetAlpha(db.alpha/100) end
     bar.back:SetAlpha(db.alpha/100)
-    bar:SetWidth(db.tickw)
-    bar.line:SetWidth(db.tickw)
-    clip:SetWidth(db.tickw-LOGO)
+    glide("tickw",db.tickw,bar:IsShown(),function(v)
+        v = math.floor(v+0.5)
+        bar:SetWidth(v)
+        bar.line:SetWidth(v)
+        clip:SetWidth(v-LOGO)
+    end)
     bar:SetShown(db.ticker)
     populate()
     anchorToast()
@@ -1629,8 +1718,16 @@ local function buildOptions()
         for _,way in ipairs({-1,1}) do
             local b = button(way < 0 and OW-146 or OW-42,top+6,26,way < 0 and "-" or "+",function()
                 db[key] = move(db[key],way)
+                if window:IsShown() and not db.pos.options and (key == "w" or key == "scale") then
+                    local x, top = window:GetRight(), window:GetTop()       -- grow away from these settings, so the button stays under the mouse
+                    window:ClearAllPoints()
+                    window:SetPoint("TOPRIGHT",UIParent,"BOTTOMLEFT",x,top)
+                    save(window,"window")
+                end
+                easing = true
                 if key == "w" or key == "n" then UI.Layout() end
                 changed(full)
+                easing = false
             end)
             b.key, b.way = key, way
         end
