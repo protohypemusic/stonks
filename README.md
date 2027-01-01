@@ -47,7 +47,7 @@ Stonks also keeps a record of each item: how often it bounced back after getting
 
 An addon can't go online, so a small script does it: [`updater/stonks.ps1`](updater/stonks.ps1). You can read all of it.
 
-- Windows starts it every 10 minutes. Most times it only looks at the clock. It fetches prices once an hour while you play and every three hours otherwise.
+- Windows starts it every 10 minutes. Most times it only looks at the clock. It fetches prices once an hour while you play and every three hours otherwise. It looks for a new version of the addon every 20 minutes.
 - It writes to its own folder, `Stonks Updater` in your user folder, and to `Interface\AddOns\Stonks`. Nowhere else.
 - It reads one of your saved files, `Stonks.lua`, to see which realm type and faction you play. **Your characters, gold and items never leave your computer.**
 - It downloads prices from Umbral Market and new addon versions from this page. It never updates itself; the addon tells you if you need a newer one.

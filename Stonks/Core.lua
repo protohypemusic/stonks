@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.2"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.3"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -809,7 +809,9 @@ local function shelve(house)
 end
 
 -- An addon can't look online for a new version, but guildmates may already have it. So Stonks tells the guild's other Stonks its version
--- number, and nothing else. Everyone's updater looks every two hours, so wait that long before saying a /reload will bring it in.
+-- number, and nothing else. The updater looks every 20 minutes, before number 3 every two hours, so wait that long before saying a /reload
+-- will bring it in.
+local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 local PREFIX, loaded, spoke, reply = "Stonks", 0, 0, nil
 local function number(v)
     local a, b, c = tostring(v):match("^(%d%d?)%.(%d%d?)%.(%d%d?)$")
@@ -827,7 +829,7 @@ local function newer()
         db.newer = nil                                      -- have it, or it was never real
         return UI.Newer(nil)
     end
-    if not new.tried and (now() < new.t + 8100 or now() < loaded + 900) then return end
+    if not new.tried and (now() < new.t + (quick() and 2100 or 8100) or now() < loaded + 900) then return end
     if InCombatLockdown() then return end                   -- asked again within five minutes
     local state = new.tried and "stuck" or "ready"
     UI.Newer(new.v, state, new.told ~= state)
@@ -871,6 +873,9 @@ local function begin(login)
     UI.House(data and P.Labels[set] .. " " .. side or nil, missing, side and not house and P.Realm() ~= "Hardcore")
     if type(Stonks_Prices) == "table" and (Stonks_Prices.tool or 0) < ns.Tool then
         say("There is a newer Stonks updater. Get it at github.com/protohypemusic/stonks")
+    elseif type(Stonks_Prices) == "table" and not quick() and db.toldTool ~= 3 then
+        db.toldTool = 3                                     -- said once: the old one keeps working
+        say("New versions can reach you in half an hour instead of two. Run the new Stonks setup once: github.com/protohypemusic/stonks")
     end
 end
 

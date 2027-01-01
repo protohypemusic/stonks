@@ -1,5 +1,8 @@
 # Changes
 
+## 0.8.3, December 31, 2026
+- New versions now reach you within about half an hour instead of two hours. This needs the new updater, and the updater never replaces itself: download Stonks-Setup.zip from this page, extract it and run Install Stonks once. Your settings and characters stay. The old updater keeps working, only slower.
+
 ## 0.8.2, December 31, 2026
 - Fixed: the scan stayed paused on the Sell tab after you had listed something. It now waits only while an item is ready to be listed, goes on by itself after a minute at most, and Scan now starts it again unless you are confirming a purchase.
 - Cards that rarely sell are no longer a buy, even when their suit is rising. In real auctions most of them came back unsold.

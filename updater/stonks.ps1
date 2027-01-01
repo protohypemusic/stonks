@@ -9,7 +9,7 @@ param([switch]$Install, [switch]$Uninstall, [switch]$Now, [string]$Game, [string
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$Tool = 2
+$Tool = 3
 $Repo = 'protohypemusic/stonks'
 $Site = 'https://umbralmarket.com/api/forever/v1'
 $Agent = "stonks-addon-updater/$Tool (+https://github.com/$Repo)"
@@ -279,7 +279,8 @@ try {
     if (-not (Test-Path (Join-Path $c.game 'Interface\AddOns\Stonks\Stonks.toc'))) { return }       # the addon was removed: leave it that way
     $running = Running $c
     $t = Epoch
-    if ($Now -or $t - $c.addon -ge 7200) {
+    # a new version: looked for every 20 minutes. A bit less here, because Windows does not start this on the exact second
+    if ($Now -or $t - $c.addon -ge 1140) {
         try { $wait = UpdateAddon $c $running } catch { Log "Addon update failed: $($_.Exception.Message)" }
         if ($wait -ne 'wait') { $c.addon = $t; SaveConfig $c }
     }
