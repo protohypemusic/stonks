@@ -1,5 +1,9 @@
 # Changes
 
+## 0.8.9, January 1, 2027
+- Buy pop-ups only appear when the buy could make at least the smallest profit in your settings (5g unless you changed it), also on characters with little gold. Smaller buys stay in the Buy tab.
+- Buy pop-ups say how many to buy, what that costs and what it could make.
+
 ## 0.8.8, January 1, 2027
 - No more buy tips for Craftsman's Writs and Sealed Writs. On four weeks of past prices buying them made next to nothing or lost gold. If you own one, Stonks still tells you when to sell.
 

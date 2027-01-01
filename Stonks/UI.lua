@@ -1486,14 +1486,20 @@ local function buildToast()
         toast.keys[j] = b
     end
 end
+local function told(r)                                      -- what an alert says: for a buy first how many and what it could make
+    local t = r.sig == "BUY" and r.tip
+    return (t and "Buy " .. t[1] .. " for " .. L.Money(t[2]) .. ", could make " .. L.Money(t[3]) .. ".\n" or "") .. reason(r)
+end
 function UI.Batch(ids, lookup)
     for j=#ids,5,-1 do                                      -- the rest are only counted on screen, but kept too
         local r = lookup[ids[j]]
-        remember({sig=r.sig,id=r.id,title=r.i.n,reason=reason(r),tab=r.sig == "BUY" and 2 or 1,t=now(),h=db.house})
+        remember({sig=r.sig,id=r.id,title=r.i.n,reason=told(r),tab=r.sig == "BUY" and 2 or 1,t=now(),h=db.house})
     end
     for j=1,math.min(#ids,4) do
         local r = lookup[ids[j]]
-        queue[#queue+1] = {sig=r.sig,id=r.id,title=r.i.n,big=L.Money(r.i.p),what="each",reason=reason(r) .. (r.sig == "BUY" and (L.Risk(r.i) and ". Risk: " .. L.Risk(r.i) or "") .. ".\nFirst check the next cheapest is at least 15% higher." or ""),
+        local t, more = r.sig == "BUY" and r.tip, r.sig == "BUY" and (L.Risk(r.i) and ". Risk: " .. L.Risk(r.i) or "") .. ".\nFirst check the next cheapest is at least 15% higher." or ""
+        queue[#queue+1] = {sig=r.sig,id=r.id,title=r.i.n,big=t and "+" .. L.Money(t[3]) or L.Money(r.i.p),what=t and "possible profit" or "each",reason=told(r) .. more,
+            text=t and "Buy " .. t[1] .. " at " .. L.Money(r.i.p) .. (t[1] > 1 and " each, " .. L.Money(t[2]) .. " in all" or "") .. ".\n" .. reason(r) .. more or nil,
             tab=r.sig == "BUY" and 2 or 1,sound=j == 1,t=now(),h=db.house,who=whose}
         remember(queue[#queue])
     end
@@ -1816,7 +1822,7 @@ local function buildOptions()
     start(4)
     toggle("fit","Fit buys to my gold","Suggests how many each character can afford",true)
     stepper("share","Most gold on one item",nil,step({10,20,30,40,50,75,100}),percent,true)
-    stepper("least","Smallest profit to show","Lower by itself with little gold",step({0,50000,100000,150000,200000,300000,500000}),function(v) return v == 0 and "Any" or v/10000 .. "g" end,true)
+    stepper("least","Smallest profit to show","Lists go lower with little gold",step({0,50000,100000,150000,200000,300000,500000}),function(v) return v == 0 and "Any" or v/10000 .. "g" end,true)
     choice("risk","Risk to show",{"All","No gambles","Safe only"},78,true)
     toggle("worn","List gear I'm wearing","Only what can still be sold",true)
 

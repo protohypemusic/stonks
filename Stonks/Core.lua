@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.8"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.9"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -37,16 +37,16 @@ local function age()
     end
 end
 
--- Is this too small to interrupt the player for? Prices seen at the auction house and hand-picked items get a lower bar,
--- and so do characters with little gold.
+-- Is this too small to interrupt the player for? A buy has to make the smallest profit the player chose, also on a character with little gold:
+-- there the lists go lower, pop-ups don't. With "Any" chosen, prices seen at the auction house and hand-picked items get a lower bar.
 local function quiet(i, sig, value, close, gold)
     if sig == "BUY" then
         local n = db.fit and L.Fit(i, gold, db.share) or i.g or 1
-        local bar = L.Least(db.fit and gold or nil, db.least)
-        if bar <= 0 or bar < db.least then                  -- small tips are fine in a list, but not worth a popup each
+        local bar = db.least
+        if bar <= 0 then                                    -- small tips are fine in a list, but not worth a popup each
             local small = close and 5000 or 20000
             if db.fit and gold then small = math.min(small, math.max(2000, gold * 0.03)) end
-            bar = math.max(bar, small)
+            bar = small
         end
         return n < 1 or L.Worth(i, n) < bar or not L.Dares(i, db.risk), n < 1
     end
@@ -281,7 +281,7 @@ local function recompute()
     dirty = false
     local t, player = now(), whoami()
     local count = player and ((C_Item and C_Item.GetItemCount) or GetItemCount)
-    local watched, current, rows = {}, {}, {}
+    local watched, current, rows, small = {}, {}, {}, {}
     local portfolio, buys, watch = {}, {}, {}
     local worn, stuck, bound = gear()
     if player then
@@ -377,10 +377,15 @@ local function recompute()
                 local cost, gain = L.Fair(i) * all, L.Profit(i, all)
                 local hush, broke = quiet(i, sig, cost, seen and seen.t > data.ts or extra, gold)
                 current[id] = {sig=sig, p=i.p, quiet=hush, t=sig == "BUY" and t or nil}
+                small[id] = sig == "BUY" and hush or nil
                 if sig == "BUY" and old and old.sig == "BUY" and not old.quiet then current[id].quiet = false end   -- told once: gold going up and down is no reason to tell it again
                 if broke and old and old.sig == "BUY" then current[id] = old end      -- told already, on a richer character
                 local row = {id=id, i=i, owned=all, holders=holders, listed=listed, up=up, places=places, held=L.HeldBy(holders), value=cost,
                     profit=gain, sig=sig, reason=reason, deal=deal, watched=watched[id] ~= nil, mine=db.mine[id] or nil, ts=seen and math.max(seen.t, data.ts) or data.ts}
+                if sig == "BUY" then                        -- how many, for how much, and what that could make: for the pop-up
+                    local n = math.max(1, L.Fit(i, db.fit and gold or nil, db.share))
+                    row.tip = {n, n * i.p, math.floor(L.Worth(i, n))}
+                end
                 if sig == "EQUIPPED" then
                     holders[player] = on
                     row.owned, row.value, row.worn, row.held = on, L.Fair(i) * on, true, L.First(player)
@@ -444,7 +449,7 @@ local function recompute()
     local ids, wanted = {}, {}
     for _, id in ipairs(L.Alerts(current, db.last)) do
         wanted[id] = true
-        if db["on" .. current[id].sig] then ids[#ids+1] = id end
+        if db["on" .. current[id].sig] and not small[id] then ids[#ids+1] = id end
     end
     for id, row in pairs(current) do                        -- keep the price of the last alert, so a slow climb still counts
         local old = db.last[id]
@@ -642,7 +647,7 @@ local function judge(id, levels)
     if deal then
         deal.id, deal.i, deal.t = id, i, now()
         local told = scan.told[id]
-        if not told or deal.could >= told * 1.5 then deal.fresh, scan.told[id] = true, deal.could end
+        if deal.could >= db.least and (not told or deal.could >= told * 1.5) then deal.fresh, scan.told[id] = true, deal.could end
     end
     deals[id] = deal
     if deal or old then UI.Deals(deal and deal.fresh and deal or nil) end
@@ -888,6 +893,7 @@ end
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 -- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
 ns.Changes = {
+    {"0.8.9", "Buy pop-ups only for real profit, 5g or more."},
     {"0.8.8", "No more buy tips for Writs: they made no gold."},
     {"0.8.7", "You now see what changed after each update."},
     {"0.8.6", "Resizing is smooth: drag the bottom right corner."},
