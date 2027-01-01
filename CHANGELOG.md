@@ -1,5 +1,10 @@
 # Changes
 
+## 0.8.4, January 1, 2027
+- The auction house scan looks at 15 more items: every Warlords and Beasts card, plus Underworld Band and Myrmidon's Signet. You still only hear about them when one is at least 25% under its usual price and makes enough. The rings sell slowly, so Stonks calls them a gamble and never suggests more than one.
+- Gear you are wearing that is bound to you is gone from your portfolio. You can't sell it, so it isn't worth gold.
+- Move the mouse over the price chart to see the date and price of each day.
+
 ## 0.8.3, December 31, 2026
 - New versions now reach you within about half an hour instead of two hours. This needs the new updater, and the updater never replaces itself: download Stonks-Setup.zip from this page, extract it and run Install Stonks once. Your settings and characters stay. The old updater keeps working, only slower.
 

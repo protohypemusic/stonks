@@ -205,6 +205,24 @@ end
 
 -- The quote box: one item, big, with its last 30 days.
 local CW, CH = 262, 62
+-- The mouse is on the chart: the line above it shows that day's date and price, and the other days step back. No pop-up.
+local function probe()
+    local days, j = quote.h, nil
+    if days and quote.plot:IsMouseOver() then
+        local x = GetCursorPosition() / quote.plot:GetEffectiveScale() - quote.plot:GetLeft()
+        j = math.max(1,math.min(quote.n,math.floor(x / (CW/quote.n)) + 1))
+    end
+    if j == quote.at then return end
+    quote.at = j
+    for k,b in ipairs(bars) do
+        b.body:SetAlpha(j and k ~= j and 0.45 or 1)
+        b.cap:SetAlpha(j and k ~= j and 0.45 or 1)
+    end
+    if not days then return end
+    local v = j and days[#days-quote.n+j]
+    quote.days:SetText(j and tint(C.white,ns.Date(quote.n-j)) or quote.title)
+    quote.range:SetText(j and (v and v > 0 and "Price " .. tint(C.white,money(v)) or "None listed") or quote.ends)
+end
 local function chart(id)
     local h, lo, hi, first, last = ns.History(id), nil, nil, nil, nil
     if type(h) == "table" then
@@ -218,9 +236,12 @@ local function chart(id)
     end
     local ok = first ~= nil and #h > 1
     quote.nochart:SetShown(not ok)
-    quote.range:SetText(ok and ("Low " .. tint(C.white,money(lo)) .. "   High " .. tint(C.white,money(hi))) or "")
-    quote.days:SetText(ok and ("Price, " .. #h .. " days") or "")
+    quote.ends = ok and ("Low " .. tint(C.white,money(lo)) .. "   High " .. tint(C.white,money(hi))) or ""
+    quote.title = ok and ("Price, " .. #h .. " days") or ""
+    quote.range:SetText(quote.ends)
+    quote.days:SetText(quote.title)
     local n = ok and math.min(#h,30) or 0
+    quote.h, quote.n, quote.at = ok and h or nil, n, 0      -- 0: drawn again, so look where the mouse is again
     local step = n > 0 and CW/n or 0
     local cap, foot = C.green, C.rise
     if ok and last < first then cap, foot = C.red, C.fall end
@@ -241,6 +262,7 @@ local function chart(id)
             b.cap:SetVertexColor(rgb(cap))
         end
     end
+    probe()
 end
 local function showQuote(r)
     quote.body:SetShown(r ~= nil)
@@ -294,6 +316,7 @@ local function buildQuote()
     quote.range = right(label(b,0,0,CW,16,12,"Medium","RIGHT","dim"),b,14,10)
     quote.nochart = label(quote.plot,0,20,CW,20,12,"Medium","CENTER","dim")
     quote.nochart:SetText("No price chart for this item yet")
+    quote.plot:SetScript("OnUpdate",probe)
     local base = fill(box(quote.plot,0,CH+2,CW,1),"rest")
     base:SetAlpha(0.9)
     for j=1,30 do
@@ -357,7 +380,7 @@ local function dealing()
         local top = math.ceil(d.top/100)*100
         list[#list+1] = {id=id,i=d.i,owned=0,up=0,value=0,holders={},listed={},places={},held="",sig="BUY",ts=d.t,live=true,
             n=d.n,cost=d.cost,could=d.could,top=top,relist=d.relist,
-            reason="Pay up to " .. L.Money(top) .. " each. Relist at " .. L.Money(d.relist) .. (d.i.fl and ". Many listed, be quick" or ""),
+            reason="Pay up to " .. L.Money(top) .. " each. Relist at " .. L.Money(d.relist) .. (d.i.fl and ". Many listed, be quick" or d.i.rare and ". A gamble, sells slowly" or ""),
             stats={{"Buy",d.n .. " for " .. money(d.cost)},{"Could make",gain(d.could)}}}
     end
     table.sort(list,function(a,b)
@@ -1257,7 +1280,7 @@ end
 function UI.Deals(d)
     if d and db.alerts then
         table.insert(queue,timer and math.min(2,#queue+1) or 1,{sig="BUY",id=d.id,title=d.n .. " " .. d.i.n,live=true,
-            reason="Up to " .. L.Money(math.ceil(d.top/100)*100) .. " each, " .. L.Money(d.cost) .. (d.n > 1 and " in all" or "") .. ". Relist at " .. L.Money(d.relist) .. ".\nMakes about " .. L.Money(d.could) .. "." .. (d.i.fl and " Many are listed, so relist soon." or ""),
+            reason="Up to " .. L.Money(math.ceil(d.top/100)*100) .. " each, " .. L.Money(d.cost) .. (d.n > 1 and " in all" or "") .. ". Relist at " .. L.Money(d.relist) .. ".\nMakes about " .. L.Money(d.could) .. "." .. (d.i.rare and " A gamble: only about one a day sells." or d.i.fl and " Many are listed, so relist soon." or ""),
             tab=6,sound=true,t=now(),h=db.house,who=whose})
         remember(queue[timer and math.min(2,#queue) or 1])
         advance()
@@ -1501,7 +1524,7 @@ local function buildOptions()
     stepper("share","Most gold on one item",nil,step({10,20,30,40,50,75,100}),percent,true)
     stepper("least","Smallest profit to show","Lower by itself with little gold",step({0,50000,100000,150000,200000,300000,500000}),function(v) return v == 0 and "Any" or v/10000 .. "g" end,true)
     choice("risk","Risk to show",{"All","No gambles","Safe only"},78,true)
-    toggle("worn","List gear I'm wearing","Marked EQUIPPED, never a sell alert",true)
+    toggle("worn","List gear I'm wearing","Only what can still be sold",true)
 
     local foot = box(options,0,392-30,OW,30)
     fill(foot,"panel")

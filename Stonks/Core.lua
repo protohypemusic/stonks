@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.3"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.4"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -26,7 +26,7 @@ local function load(file, house)
     for id, i in pairs(items) do
         if type(id) ~= "number" or type(i) ~= "table" or type(i.n) ~= "string" or type(i.p) ~= "number" or type(i.v) ~= "number" then return nil end
     end
-    return {ts=shelf.ts, R=type(shelf.R) == "string" and shelf.R or nil, items=items}
+    return {ts=shelf.ts, d=type(shelf.d) == "number" and shelf.d or nil, R=type(shelf.R) == "string" and shelf.R or nil, items=items}
 end
 
 local function age()
@@ -99,7 +99,9 @@ local function gear()
         if id then
             worn[id] = (worn[id] or 0) + 1
             local place = ItemLocation and ItemLocation:CreateFromEquipmentSlot(slot)
-            if place and isBound and isBound(place) then stuck[id] = true end
+            -- putting on "binds when equipped" gear binds it, so those two kinds (1 picked up, 2 equipped) can never be sold once worn
+            local ok, kind = pcall(function() return select(14, ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(id)) end)
+            if place and isBound and isBound(place) or ok and (kind == 1 or kind == 2) then stuck[id] = true end
         end
     end
     soulbound(0, 4, bound)
@@ -142,6 +144,14 @@ local function quote(id)
 end
 function ns.History(id)
     return data and data.items[id] and L.List(data.items[id].H) or nil
+end
+-- The date of the day that was so many days before the newest one. Updater 4 notes which day that is. With an older one it is certain except in
+-- the first hours after midnight (UTC), because it fetches the daily values only every five hours.
+function ns.Date(back)
+    if not data then return "" end
+    local last = data.d or math.floor((data.ts - 18000) / 86400) * 86400
+    local sure = data.d or math.floor(data.ts / 86400) * 86400 == last
+    return (sure and "" or "About ") .. L.Day(last - back * 86400)
 end
 local function zone(map)
     local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
@@ -337,6 +347,7 @@ local function recompute()
                 up = up + a[4]
             end
             local all = owned + up
+            if stuck[id] then on = 0 end                    -- counted above, but from here on it is as if you don't have it: it is not worth any gold
             if all + on > 0 then
                 i.c = P.Paid(id, all + on)
                 i.s = L.Trigger(i, i.c)
@@ -351,8 +362,7 @@ local function recompute()
             end
             if owned == 0 and up > 0 then sig, reason = "LISTED", "Up on the auction house"
             elseif owned == 0 and on > 0 then
-                sig, reason = "EQUIPPED", stuck[id] and "Wearing it. Soulbound, can't be sold"
-                    or "Wearing it. Would sell for about " .. L.Money(L.Fair(i) * 0.98 * 0.95)
+                sig, reason = "EQUIPPED", "Wearing it. Would sell for about " .. L.Money(L.Fair(i) * 0.98 * 0.95)
             elseif on > 0 then reason = reason .. " (plus one worn)" end
             local deal = sig == "BUY" and reason or nil    -- kept when it is no buy for you, as it may be one for another of your characters
             if sig == "BUY" and L.TooBig(i, L.Fit(i, db.fit and gold or nil, db.share)) then
@@ -373,7 +383,7 @@ local function recompute()
                 if sig == "EQUIPPED" then
                     holders[player] = on
                     row.owned, row.value, row.worn, row.held = on, L.Fair(i) * on, true, L.First(player)
-                    if not stuck[id] and db.worn then
+                    if db.worn then
                         row.profit = L.Profit(i, on)
                         tally(player, i, on)
                         tally("", i, on)
@@ -538,6 +548,13 @@ local function purse()
     local gold = db.fit and GetMoney and GetMoney() or nil
     return gold, L.Floor(gold, db.least)
 end
+-- What one of these could make, and its usual price. Nothing when it is not worth a look. "always": the hand-picked ones in Season.hunt.
+local function hunted(id)
+    local always = Season.hunt[id]
+    if always == "rare" and db.risk ~= "All" then return nil end
+    local worth, usually = L.Hunted(data.items[id], Season.cards[id], always)
+    return worth, usually, always
+end
 -- What to look at: everything that sells and could make enough with this much gold, the biggest movers first.
 local function targets()
     local gold, least = purse()
@@ -545,9 +562,9 @@ local function targets()
     for id, i in pairs(data.items) do
         local card = Season.cards[id]
         if not (card and (near or Season.decks[id])) then
-            local worth, usually = L.Hunted(i, card)
-            if worth and worth >= least and (not gold or usually * 0.75 <= gold * db.share / 100) then
-                list[#list + 1] = {id=id, by=i.f * i.v}
+            local worth, usually, always = hunted(id)
+            if worth and (always or worth >= least) and (not gold or usually * 0.75 <= gold * db.share / 100) then
+                list[#list + 1] = {id=id, by=always and 1e15 + i.v or i.f * i.v}
             end
         end
     end
@@ -733,7 +750,7 @@ local function results(list)
         local id, p = r.itemKey.itemID, r.minPrice
         if (r.itemKey.itemSuffix or 0) == 0 then
             scan.keys[id] = r.itemKey
-            local _, usually = L.Hunted(data.items[id], Season.cards[id])
+            local _, usually = hunted(id)
             if p and p > 0 and (r.totalQuantity or 0) > 0 and usually and p <= usually * 0.75 then look(id) end
         end
     end
@@ -779,7 +796,7 @@ local function listed(item)
     table.sort(levels, function(a, b) return a[1] < b[1] end)
     if ours then scan.ask = nil end
     local plain = commodity or (item.itemSuffix or 0) == 0 and (item.battlePetSpeciesID or 0) == 0
-    if data.items[id] and plain and inCity() and (deals[id] or L.Hunted(data.items[id], Season.cards[id])) and not Season.decks[id]
+    if data.items[id] and plain and inCity() and (deals[id] or hunted(id)) and not Season.decks[id]
         and not (Season.cards[id] and now() >= Season.lastBuy and now() < Season.buyAgain) then judge(id, levels) end
 end
 -- Shows an item in the auction house, as if its name was typed there. Only from the player's own click.

@@ -153,6 +153,7 @@ function L.Score(text)
 end
 function L.Grade(i)
     if i.k == "card" then return i.ok and 2 or nil end
+    if i.rare then return 3 end
     if not i.zs then return nil end
     local points = L.Points(i)
     return points == 0 and 1 or points < 3 and 2 or 3
@@ -173,6 +174,7 @@ end
 -- above that 9 times. A price that bounces back is worth nothing when nobody buys, so 40 is the least.
 -- Works out what to pay, what to ask, how many, and the risk. Tested on past prices of one auction house (US PvP, Horde).
 function L.Study(id, i, season, now)
+    if season.hunt and season.hunt[id] == "rare" then i.rare = 1 end
     if season.cards[id] then
         i.k, i.t = "card", usual(i.H, 2, 15, 7)
         if now < season.faireEnds then i.d = season.sellBy end
@@ -337,6 +339,7 @@ function L.Risk(i)
         if i.sure == 1 then return "Gamble", "There were few sales to judge this card by, and cards crash after the Faire", 2 end
         return "Riskier", "Cards like this reached the relist price 8 to 9 times in 10, but they crash after the Faire", 1
     end
+    if i.rare then return "Gamble", "Only about one a day sells, and few past dips were seen", 5 end
     if not i.zs then return nil end
     local points, g = L.Points(i), L.Grade(i)
     local tag = names[g]
@@ -385,8 +388,8 @@ end
 -- How many to buy at most: a quarter of what the region sells in a day, and never more than 100.
 function L.Most(i) return math.max(1, math.min(100, floor(0.25 * (i.f or 0)))) end
 -- Is it worth looking at live? "Potential" is what the biggest sensible buy would make at 25% off.
-function L.Hunted(i, card)
-    if (i.a or 0) < (card and 25 or SELLS) or (i.f or 0) < (card and 1 or 8) or i.v < 100 then return nil end
+function L.Hunted(i, card, always)
+    if i.v < 100 or not always and ((i.a or 0) < (card and 25 or SELLS) or (i.f or 0) < (card and 1 or 8)) then return nil end
     local usually = normal(i)
     return usually and usually * 0.18 * L.Most(i), usually
 end

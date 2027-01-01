@@ -9,7 +9,7 @@ param([switch]$Install, [switch]$Uninstall, [switch]$Now, [string]$Game, [string
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$Tool = 3
+$Tool = 4
 $Repo = 'protohypemusic/stonks'
 $Site = 'https://umbralmarket.com/api/forever/v1'
 $Agent = "stonks-addon-updater/$Tool (+https://github.com/$Repo)"
@@ -104,7 +104,7 @@ public static class StonksFeed {
             b.Append("},\n"); n++;
         }
         if (n < 100) throw new Exception("only " + n + " items came back");
-        return "[\"" + key + "\"]={ts=" + Int(Num(a["ts"])) + ",R=\"" + string.Join(",", score) + "\",items=function() return {\n" + b.Append("} end},\n").ToString();
+        return "[\"" + key + "\"]={ts=" + Int(Num(a["ts"])) + ",d=" + Int(Num(((object[])h["days"])[((object[])h["days"]).Length - 1])) + ",R=\"" + string.Join(",", score) + "\",items=function() return {\n" + b.Append("} end},\n").ToString();
     }
 }
 '@

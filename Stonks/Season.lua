@@ -12,8 +12,13 @@ for _, t in ipairs({1799038800, 1802062800, 1804482000, 1806897600}) do
     opens = t
 end
 for _, id in ipairs({11404, 15994, 12644, 19933}) do faire[id] = true end
+-- Looked at in every live scan, however little one of them makes at 25% off: cards that came back within days 8 times in 10 (166 dips, both
+-- factions), and two rings that sell about once a day ("rare": only 12 dips seen, so one at a time and always a Gamble).
+local hunt = {[1980]="rare", [2246]="rare"}
+for _, id in ipairs({19259, 19260, 19261, 19263, 19264, 19265, 19230, 19231, 19232, 19233, 19234, 19235, 19236}) do hunt[id] = "card" end
 ns.Season = {
     cards = cards,
+    hunt = hunt,
     decks = decks,
     lastBuy = opens - day,                                  -- the card rules need five days to pay off
     sellBy = opens + 4 * day,
