@@ -1,5 +1,11 @@
 # Changes
 
+## 0.8.2, December 31, 2026
+- Fixed: the scan stayed paused on the Sell tab after you had listed something. It now waits only while an item is ready to be listed, goes on by itself after a minute at most, and Scan now starts it again unless you are confirming a purchase.
+- Cards that rarely sell are no longer a buy, even when their suit is rising. In real auctions most of them came back unsold.
+- Cards with a known worth: no more than one or two of the slower ones at a time, and the relist price looks at what the card has really sold for.
+- Glowing Scorpid Blood now counts as a Darkmoon Faire item, so Stonks tells you to sell before the Faire closes. It lost about half its price the day after the last one.
+
 ## 0.8.1, December 31, 2026
 - Cards tab: nine Darkmoon cards now have a strong buy price, the most worth paying and how sure that is, from a review of past sales. Above that price Stonks says wait, however fast the card is rising. US PvP realms only for now. Other realms and cards work as before.
 - Fixed: the Cards tab gave an error before any prices had arrived.

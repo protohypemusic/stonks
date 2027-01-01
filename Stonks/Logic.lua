@@ -89,6 +89,7 @@ end
 -- What a card is doing, and whether that made it a buy. Tested on 52 days, both factions, at market prices: a card that lags behind its
 -- rising suit, or whose listings run low before its price moves, reached 25% more within five days 8 to 9 times in 10. Right before the
 -- Faire closed the same buys lost, and so did buying cards that had just jumped.
+local SELLS = 40                                            -- the least sale rate, see L.Study
 local function card(id, i, season, now)
     local suit, trend = season.cards[id], season.trend and season.trend[season.cards[id]]
     local mine, normal = moved(i), usual(i.Q, 2, 5, 3)
@@ -105,7 +106,9 @@ local function card(id, i, season, now)
     if why then
         done(behind and "Hasn't risen yet" or "Running low", why)
         if now >= season.lastBuy and now < season.buyAgain then i.why = "No card buys until " .. L.Day(season.buyAgain) .. ": they crash after the Faire" return end
-        if season.decks[id] or i.v < 50000 or (i.a or 0) < 25 then return end  -- decks and the cheap Portals never passed the test
+        if season.decks[id] or i.v < 50000 then return end  -- decks and the cheap Portals never passed the test
+        -- in 61 real auctions, cards with a lower sale rate than this came back unsold 18 times in 25, the others 13 in 36
+        if (i.a or 0) < SELLS then return done("Slow to sell", "Cards that sell this rarely mostly came back unsold") end
         i.b, i.r, i.ok = i.v, floor(i.v * 1.25), 1
         i.g = floor(math.max(1, math.min(3, 0.15 * (i.q or 0), 0.5 * (i.f or 0))))
         return
@@ -122,6 +125,7 @@ local function priced(id, i, season, now)
     local worth = season.guide and season.guide[id]
     if not worth then return end
     i.strong, i.most, i.trust, i.sure = worth[1] * 10000, worth[2] * 10000, trust[worth[3]], worth[3]
+    i.sold = worth[5] and worth[5] * 10000
     i.b, i.ok, i.r, i.g = i.most, nil, nil, nil
     if i.p > i.most then
         i.doing = i.p <= i.most * 1.15 and "Close" or "Too expensive"
@@ -131,8 +135,9 @@ local function priced(id, i, season, now)
     i.doing = i.p <= i.strong and "Strong buy" or "Fair price"
     i.why = i.p <= i.strong and "Strong buy, under " .. L.Money(i.strong) or "Fair price, worth up to " .. L.Money(i.most)
     if now >= season.lastBuy and now < season.buyAgain then i.why = "No card buys until " .. L.Day(season.buyAgain) .. ": they crash after the Faire" return end
-    i.r, i.ok = floor(math.max(math.min(i.v, i.most) * 1.25, i.v * 0.98)), 1
-    i.g = floor(math.max(1, math.min(3, 0.15 * (i.q or 0), 0.5 * (i.f or 0))))
+    -- ask what it has sold for before, as long as that is not over what was usual in the last two weeks
+    i.r, i.ok = floor(math.max(math.min(i.v, i.most) * 1.25, i.v * 0.98, i.sold and math.min(i.sold, i.t or 0) or 0)), 1
+    i.g = floor(math.max(1, math.min(worth[4], 0.15 * (i.q or 0), 0.5 * (i.f or 0))))
 end
 -- How often buys of each grade made money: first what the test found, then corrected by what really happened on this auction house in the
 -- last three weeks. The updater counts that again with every price update.
@@ -166,7 +171,6 @@ function L.Better(a, b)
 end
 -- Does it really sell? In almost 700 real auctions, items with a sale rate of 25 to 40% sold only 4 times in 10, 40 to 60% 7 times, and
 -- above that 9 times. A price that bounces back is worth nothing when nobody buys, so 40 is the least.
-local SELLS = 40
 -- Works out what to pay, what to ask, how many, and the risk. Tested on past prices of one auction house (US PvP, Horde).
 function L.Study(id, i, season, now)
     if season.cards[id] then

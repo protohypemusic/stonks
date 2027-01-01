@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.1"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.2"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -509,14 +509,30 @@ end
 -- The game takes one search at a time and has one results list, so a search of the player's (or of another addon) always goes first: Stonks
 -- waits until it has been quiet for a while, never replaces a list the player asked for, and stays out while something is being bought or sold.
 local HUNT, EVERY, REST = 300, 60, 15
+local function visible(part) return type(part) == "table" and part.IsVisible and part:IsVisible() and true or false end
+-- Is an item waiting to be listed? The Sell tab stays open after something was posted, so the tab alone says nothing. nil: can't tell.
+local function placed(part)
+    local item = type(part.GetItem) == "function" and part or type(part.ItemDisplay) == "table" and part.ItemDisplay
+    local ask = item and (item.GetItem or item.GetItemLocation)
+    if type(ask) ~= "function" then return nil end
+    local ok, what = pcall(ask, item)
+    if ok then return what ~= nil and what ~= false end
+end
+-- "buy" or "sell" while the player is busy with that. Nobody is busy for ever: after a minute on the same page, or when they press Scan now,
+-- the scan goes on. Only the question "are you sure you want to buy this" always holds it.
 local function buying()
-    local f = AuctionHouseFrame
-    if type(f) ~= "table" or not f.IsShown or not f:IsShown() then return false end
-    for _, name in ipairs({"CommoditiesBuyFrame", "ItemBuyFrame", "CommoditiesSellFrame", "ItemSellFrame"}) do
-        local part = f[name]
-        if type(part) == "table" and part.IsVisible and part:IsVisible() then return true end
+    local f, what = AuctionHouseFrame, nil
+    if type(f) == "table" and f.IsShown and f:IsShown() then
+        if visible(f.BuyDialog) then return "buy" end
+        if visible(f.CommoditiesBuyFrame) or visible(f.ItemBuyFrame) then what = "buy" end
+        for _, name in ipairs({"CommoditiesSellFrame", "ItemSellFrame"}) do
+            if visible(f[name]) and placed(f[name]) ~= false then what = "sell" end
+        end
     end
-    return false
+    if not scan then return what end
+    if what ~= scan.held then scan.held, scan.since, scan.force = what, GetTime(), nil end
+    if what and (scan.force or GetTime() - scan.since >= 60) then return nil end
+    return what
 end
 local function purse()
     local gold = db.fit and GetMoney and GetMoney() or nil
@@ -658,7 +674,8 @@ function ns.Scan()
     local n = 0
     for _ in pairs(deals) do n = n + 1 end
     if InCombatLockdown() then return "Paused while you fight", scan.share, "", false end
-    if buying() then return "Paused while you buy or sell", scan.share, "", false end
+    local busy = buying()
+    if busy then return "Paused while you " .. busy .. ". Goes on by itself, or press Scan now", scan.share, "", true end
     if scan.again then return "Starting...", 0, "0%", false end
     if scan.running then
         local share, left = progress()
@@ -673,7 +690,7 @@ function ns.Scan()
 end
 function ns.ScanNow()
     if not scan then return end
-    db.scan, scan.again = true, true
+    db.scan, scan.again, scan.force = true, true, true
     UI.Beacon(true)
 end
 local function stopScan()

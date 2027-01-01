@@ -264,7 +264,7 @@ local function showQuote(r)
         for _,s in ipairs(r.stats) do text = text .. pair(s[1],s[2]) end
         quote.stats:SetText(text)
     elseif i.most and r.owned == 0 then
-        quote.stats:SetText(pair("Strong buy",money(i.strong)) .. pair("Most to pay",money(i.most)) .. pair("Confidence",i.trust))
+        quote.stats:SetText(pair("Strong buy",money(i.strong)) .. pair("Most to pay",money(i.most)) .. (i.sold and pair("Has sold for",money(i.sold) .. "+") or ""))
     elseif r.owned > 0 and i.c then
         quote.stats:SetText(pair("Own",own) .. pair("Paid",money(i.c)) ..
             pair("Break even",money(L.BreakEven(i.c))) .. pair("Profit",gain(r.profit)))
@@ -498,12 +498,12 @@ local function paint(f,r)
         elseif selected == 5 and columns[5] == worths then
             values[4],values[5] = money(i.strong),money(i.most or i.ok and i.b)
             values[6] = i.trust and tint(i.sure == 3 and C.green or i.sure == 2 and C.amber or C.dim,i.trust) or tint(C.dim,"-")
-            values[7] = tint(r.sig == "BUY" and C.green or i.doing == "Just jumped" and C.red or (i.doing == "More listed" or i.doing == "Close") and C.amber or C.dim,i.doing or "-")
+            values[7] = tint(r.sig == "BUY" and C.green or i.doing == "Just jumped" and C.red or (i.doing == "More listed" or i.doing == "Close" or i.doing == "Slow to sell") and C.amber or C.dim,i.doing or "-")
         elseif selected == 5 then
             local n = i.mv and math.floor(math.abs(i.mv)*100+0.5)
             values[4] = not n and tint(C.dim,"-") or n < 8 and tint(C.dim,"steady") or tint(i.mv > 0 and C.green or C.red,(i.mv > 0 and "+" or "-") .. n .. "%")
             values[5] = (i.q or 0) .. (i.qn and tint(C.dim," (usual " .. math.floor(i.qn+0.5) .. ")") or "")
-            values[6] = tint(r.sig == "BUY" and C.green or i.doing == "Just jumped" and C.red or i.doing == "More listed" and C.amber or C.dim,i.doing or "-")
+            values[6] = tint(r.sig == "BUY" and C.green or i.doing == "Just jumped" and C.red or (i.doing == "More listed" or i.doing == "Slow to sell") and C.amber or C.dim,i.doing or "-")
         else
             values[4],values[5] = change(i),money(i.t)
             values[6] = i.won and tint(i.bad and C.red or C.text,i.won .. " of " .. i.won+i.lost) or tint(C.dim,"-")

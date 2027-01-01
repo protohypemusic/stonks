@@ -11,7 +11,7 @@ for _, t in ipairs({1799038800, 1802062800, 1804482000, 1806897600}) do
     if now < opens + 9 * day then break end
     opens = t
 end
-for _, id in ipairs({11404, 15994, 12644}) do faire[id] = true end
+for _, id in ipairs({11404, 15994, 12644, 19933}) do faire[id] = true end
 ns.Season = {
     cards = cards,
     decks = decks,
@@ -19,9 +19,11 @@ ns.Season = {
     sellBy = opens + 4 * day,
     buyAgain = opens + 9 * day,
     -- What these cards are worth paying, from a review of their past sales on US PvP (December 31, 2026): a strong buy up to the first
-    -- price, never more than the second, and how sure that is (3 high, 2 medium, 1 speculative). In gold. Prices move on, so it runs out.
-    prices = {till=1802649600, [19258]={35,42,3}, [19268]={17,21,2}, [19271]={25,30,2}, [19263]={15,18,2}, [19275]={28,35,1}, [19272]={28,35,1},
-        [19270]={22,27,1}, [19269]={28,34,1}, [19274]={28,34,1}},
+    -- price, never more than the second, how sure that is (3 high, 2 medium,
+    -- 1 speculative), how many to hold at most, and the lowest price it really sold for where there were three sales or more. In gold.
+    -- Prices move on, so it runs out.
+    prices = {till=1802649600, [19258]={35,42,3,3,57}, [19268]={17,21,2,3,30}, [19271]={25,30,2,2}, [19263]={15,18,2,1,28},
+        [19275]={28,35,1,2}, [19272]={28,35,1,2}, [19270]={22,27,1,2}, [19269]={28,34,1,2}, [19274]={28,34,1,2}},
     faire = faire,
     faireOpens = opens,
     faireEnds = opens + 7 * day,
