@@ -1,5 +1,9 @@
 # Changes
 
+## 0.8.7, January 1, 2027
+- After an update, a card tells you which version is live now and what changed. Type /stonks new to see it again.
+- Alerts keep clear of the ticker and the scan bar when they move out of the way.
+
 ## 0.8.6, January 1, 2027
 - Resizing is smooth. The window follows your mouse when you drag its corner, rows slide in and out, and it settles when you let go. The size buttons in the settings glide to the new size.
 

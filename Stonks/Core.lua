@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.6"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.7"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -886,6 +886,13 @@ end
 -- number, and nothing else. The updater looks every 20 minutes, before number 3 every two hours, so wait that long before saying a /reload
 -- will bring it in.
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
+-- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
+ns.Changes = {
+    {"0.8.7", "You now see what changed after each update."},
+    {"0.8.6", "Resizing is smooth: drag the bottom right corner."},
+    {"0.8.5", "You hear a bonk when something you listed sells."},
+    {"0.8.4", "Mouse over the price graph to see the date."},
+}
 local PREFIX, loaded, spoke, reply = "Stonks", 0, 0, nil
 local function number(v)
     local a, b, c = tostring(v):match("^(%d%d?)%.(%d%d?)%.(%d%d?)$")
@@ -921,11 +928,35 @@ local function hear(prefix, msg, channel)
     if theirs > mine and theirs > (type(db.newer) == "table" and number(db.newer.v) or 0) then db.newer = {v=msg, t=now()} end
 end
 
+-- The card that says a new version is live. Never in a fight, and not on top of the walkthrough.
+local function arrive(had)
+    local list = {}
+    for _,c in ipairs(ns.Changes) do
+        if #list < 3 and number(c[1]) > (number(had) or 0) then list[#list+1] = c[2] end
+    end
+    UI.Arrived(ns.Version,list)
+end
+local function fresh()
+    if db.fresh == nil then return end
+    if InCombatLockdown() or not db.toured then return C_Timer.After(10,fresh) end
+    local had = db.fresh
+    db.fresh = nil
+    arrive(had)
+end
+
 -- The player's realm and faction are only certain once they are in the world.
+local waiting = false
 local function begin(login)
     local house, set
     house, side, set = P.House(db)
-    if db.version and db.version ~= ns.Version then say("Updated to " .. ns.Version .. ".") end
+    if db.version and (number(db.version) or 0) < number(ns.Version) then
+        db.fresh = db.version
+        say("Updated to " .. ns.Version .. ".")
+    end
+    if db.fresh and not waiting then
+        waiting = true
+        C_Timer.After(3,fresh)
+    end
     db.version = ns.Version
     db.house = house
     if house then
@@ -964,6 +995,7 @@ local function slash(msg)
     elseif cmd == "settings" or cmd == "config" or cmd == "options" then UI.Options()
     elseif cmd == "tour" then UI.Tour()
     elseif cmd == "version" then say("You have version " .. ns.Version .. ".")
+    elseif cmd == "new" then arrive("0.0.0")                 -- what changed lately
     elseif cmd == "notice" then UI.Newer("9.9.9", "ready", true)      -- to see what the message looks like
     elseif cmd == "reset" then UI.Reset()
     elseif cmd == "realm" then

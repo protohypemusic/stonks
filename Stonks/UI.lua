@@ -9,6 +9,7 @@ local totals, people, profiles, traders = {}, {}, {}, {}
 local wide, me, buyer, tape = {}, nil, nil, {}
 local selected, offset, distance, span, picked = 1, 0, 0, 0, nil
 local queue, timer, combat, whose, realms, notice, todo, search = {}, nil, false, nil, nil, nil, nil, nil
+local arrived                                               -- the card that says a new version is live
 local now = GetServerTime or time
 
 -- Colors by name. A skin swaps the ones that set the mood; green, red and amber always mean the same thing.
@@ -1234,7 +1235,8 @@ local function dodge(f)
     if not l then return end
     local sw, sh, w, h = UIParent:GetWidth(), UIParent:GetHeight(), r-l, t-b
     local solid = {}
-    for _,o in ipairs({window,options,todo,bar,beacon,toast,notice}) do
+    local all = {window,bar,beacon,toast,options or false,todo or false,notice or false,arrived or false}      -- no gaps: ipairs stops at one
+    for _,o in ipairs(all) do
         if o and o ~= f then
             local a = {spot(o)}
             if a[1] then solid[#solid+1] = a end
@@ -2008,6 +2010,83 @@ function UI.Newer(version,state,announce)
     notice:Show()
     dodge(notice)
     UI.Anchor()
+end
+
+-- After an update: which version is live now and what changed since the one this player had. Leaves by itself.
+function UI.Arrived(version,changes)
+    if not arrived then
+        arrived = box(UIParent,0,0,460,140,"Frame","StonksArrived")
+        arrived:Hide()
+        arrived:SetFrameStrata("FULLSCREEN_DIALOG")
+        arrived:SetClampedToScreen(true)
+        arrived:EnableMouse(true)
+        lift(arrived,"green")
+        fill(box(arrived,1,1,458,3),"green")
+        local guy = arrived:CreateTexture(nil,"ARTWORK")
+        guy:SetTexture(MEDIA .. "guy")
+        guy:SetSize(87,87)
+        guy:SetPoint("BOTTOMLEFT",1,1)
+        arrived.title = label(arrived,104,14,340,22,17,"SemiBold",nil,"white")
+        arrived.keys, arrived.lines = {}, {}
+        for j=1,3 do
+            arrived.lines[j] = {dot=fill(box(arrived,104,0,4,4),"green"),text=label(arrived,116,0,328,32,12)}
+            arrived.lines[j].text:SetJustifyV("TOP")
+            arrived.lines[j].text:SetWordWrap(true)
+        end
+        for j,name in ipairs({"Open Stonks","Got it"}) do
+            local b = box(arrived,104+(j-1)*126,0,j == 1 and 120 or 90,26,"Button")
+            fill(b,j == 1 and "accent" or "rest")
+            glow(b,0.2)
+            b.text = label(b,0,0,j == 1 and 120 or 90,26,13,"SemiBold","CENTER","white")
+            b.text:SetText(name)
+            b:SetScript("OnClick",function()
+                arrived:Hide()
+                if j == 1 then open() end
+            end)
+            arrived.keys[j] = b
+        end
+        arrived.fade = arrived:CreateAnimationGroup()
+        local fade = arrived.fade:CreateAnimation("Alpha")
+        fade:SetFromAlpha(0)
+        fade:SetToAlpha(1)
+        fade:SetDuration(0.2)
+        fade:SetSmoothing("OUT")
+        arrived:SetScript("OnHide",function() UI.Anchor() end)
+    end
+    arrived:SetScale(db.scale/100)
+    arrived.title:SetText("Stonks " .. version .. " is now live!")
+    local y = 44
+    for j,f in ipairs(arrived.lines) do
+        f.text:SetShown(changes[j] ~= nil)
+        f.dot:SetShown(changes[j] ~= nil)
+        if changes[j] then
+            f.text:SetHeight(60)
+            f.text:SetText(changes[j])
+            local tall = math.max(16,math.ceil(f.text:GetStringHeight())+2)
+            f.text:SetHeight(tall)
+            f.text:SetPoint("TOPLEFT",116,-y)
+            f.dot:ClearAllPoints()
+            f.dot:SetPoint("TOPLEFT",arrived,"TOPLEFT",104,-y-6)
+            f.dot:SetSize(4,4)
+            y = y + tall + 4
+        end
+    end
+    y = math.max(y + 8,62)
+    for j,b in ipairs(arrived.keys) do b:SetPoint("TOPLEFT",104+(j-1)*126,-y) end
+    fit(arrived,460,y+42)
+    arrived:ClearAllPoints()
+    arrived:SetPoint("TOP",UIParent,"TOP",0,-140)
+    arrived:Show()
+    arrived.fade:Play()
+    dodge(arrived)
+    UI.Anchor()
+    local round = {}
+    arrived.round = round
+    local function leave()                                  -- not while someone is reading it
+        if arrived.round ~= round or not arrived:IsShown() then return end
+        if arrived:IsMouseOver() then C_Timer.After(2,leave) else arrived:Hide() end
+    end
+    C_Timer.After(30,leave)
 end
 
 -- What the walkthrough in Tour.lua draws with.
