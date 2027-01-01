@@ -97,12 +97,15 @@ local function card(id, i, season, now)
     local mine, normal = moved(i), usual(i.Q, 2, 5, 3)
     local function done(text, why) i.doing, i.why = text, why end
     i.suit, i.mv, i.qn = suit, mine and mine - 1, normal
+    -- What the player sees is the price now against three days ago. "mine" is today's average, which the rules below were tested with.
+    local days = L.List(i.H)
+    if mine then i.up = (i.at and i.p or i.v) / days[#days - 3] - 1 end
     if not mine then return done("Too few prices", "Not enough prices yet to say") end
     local pct = floor(math.abs(mine - 1) * 100 + 0.5)
     local many, few = normal and (i.q or 0) >= 1.3 * normal, normal and (i.q or 0) <= 0.75 * normal
     local behind = trend and trend >= 1.08 and mine <= 1.02
     local rising = trend and suit .. " up " .. floor((trend - 1) * 100 + 0.5) .. "%, this one not yet"
-    if mine >= 1.4 then return done("Just jumped", "Up " .. pct .. "% in 3 days. Buying after a jump mostly lost") end
+    if mine >= 1.4 then return done("Just jumped", "Its average jumped " .. pct .. "% in 3 days. Buying after a jump mostly lost") end
     if many then return done("More listed", "Many more listed than usual, so it may fall") end
     local why = behind and rising or few and mine <= 1.1 and (not trend or trend >= 0.92) and "Running low, price not up yet"
     if why then
@@ -115,8 +118,8 @@ local function card(id, i, season, now)
         i.g = floor(math.max(1, math.min(3, 0.15 * (i.q or 0), 0.5 * (i.f or 0))))
         return
     end
-    if mine >= 1.08 then return done("Rising", "Up " .. pct .. "% in 3 days, along with its suit") end
-    if mine <= 0.92 then return done("Falling", "Down " .. pct .. "% in 3 days") end
+    if mine >= 1.08 then return done("Rising", "Its average rose " .. pct .. "% in 3 days, along with its suit") end
+    if mine <= 0.92 then return done("Falling", "Its average fell " .. pct .. "% in 3 days") end
     done("Steady", "About the same as 3 days ago")
 end
 -- Cards with a known worth: the price decides, not the trend. On the same 52 days, after the December Faire crash, paying no more than the
@@ -326,7 +329,7 @@ end
 -- The item, with the price just seen at the auction house when that is newer than the file.
 function L.Quote(i, quote, ts)
     local copy = L.Copy(i)
-    if quote and quote.t > ts then copy.p = quote.p end
+    if quote and quote.t > ts then copy.p, copy.at = quote.p, quote.t end
     return copy
 end
 
@@ -372,6 +375,12 @@ function L.Least(gold, least)
     local full = (least or 0) * 20
     if not gold or full <= 0 or gold >= full then return least or 0 end
     return math.min(least, math.max(500, floor(least * (gold / full) ^ 2)))
+end
+-- For buys the bar never drops under 1g: buying and relisting a pile of things for a few silver is not worth the clicks.
+-- With less than 25g it is 4% of the gold, so a new character still gets tips: 60s with 15g.
+function L.Bar(gold, least)
+    if (least or 0) > 0 then return math.max(L.Least(gold, least), math.min(least, 10000, math.max(500, floor((gold or 250000) / 25)))) end
+    return L.Floor(gold, least)
 end
 function L.Floor(gold, least)
     if (least or 0) > 0 then return L.Least(gold, least) end

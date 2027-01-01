@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.13"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.14"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -137,7 +137,7 @@ local function quote(id)
     local seen = live[id]
     local p = seen and seen.t > data.ts and seen.p or base.p
     local i = studied[id]
-    if not i or i.p ~= p then
+    if not i or i.p ~= p or i.at ~= (seen and seen.t > data.ts and seen.t or nil) then
         i = L.Study(id, L.Quote(base, seen, data.ts), Season, now())
         studied[id] = i
     end
@@ -228,7 +228,7 @@ end
 local TAPE = 20
 local function pick(rows, gold)
     local sells, buys, near, tape, on = {}, {}, {}, {}, {}
-    local least = L.Least(gold, db.least)
+    local least = db.least > 0 and L.Bar(gold, db.least) or 0
     for _, r in pairs(rows) do
         local i = r.i
         if r.sig == "SELL" and not r.worn then sells[#sells + 1] = r
@@ -381,7 +381,7 @@ local function recompute()
             if sig == "BUY" and L.TooBig(i, L.Fit(i, db.fit and gold or nil, db.share)) then
                 sig, reason = "WAIT", "Cheap, but big buys only paid off when Safe"
             elseif sig == "BUY" and not db.mine[id] and (db.least > 0 or not watched[id]) and
-                L.Worth(i) < (db.least > 0 and L.Least(db.fit and gold or nil, db.least) or math.min(5000, math.max(500, (gold or 0) * 0.003))) then
+                L.Worth(i) < (db.least > 0 and L.Bar(db.fit and gold or nil, db.least) or math.min(5000, math.max(500, (gold or 0) * 0.003))) then
                 sig, reason = "WAIT", "Cheap, but there is little to earn on it"
             else deal = nil end
             if all > 0 or on > 0 or watched[id] or extra[id] or deal or sig == "BUY" then
@@ -501,7 +501,7 @@ local function inCity()
     local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     return map and cities[map]
 end
-local function browse(added, results, ours)
+local function browse(added, results, ours, echo)
     if not data then return end
     if not inCity() then
         if not neutral then
@@ -522,7 +522,8 @@ local function browse(added, results, ours)
         local p = result.minPrice
         if id and data.items[id] and p and p > 0 and (result.totalQuantity or 0) > 0
             and (key.itemSuffix or 0) == 0 and (key.battlePetSpeciesID or 0) == 0
-            and (not seen[id] or p < seen[id]) then
+            and (not seen[id] or p < seen[id])
+            and not (echo and live[id] and live[id].x and t - live[id].t < 600) then      -- the old list again: the listings seen since then know better
             seen[id], live[id], changed = p, {p=p,t=t}, true
         end
     end
@@ -644,7 +645,7 @@ local function buying()
 end
 local function purse()
     local gold = db.fit and GetMoney and GetMoney() or nil
-    return gold, math.max(L.Floor(gold, db.least), math.min(db.least, 10000))      -- buying out a whole list for a few silver is not worth the clicks
+    return gold, L.Bar(gold, db.least)
 end
 -- What one of these could make, and its usual price. Nothing when it is not worth a look. "always": the hand-picked ones in Season.hunt.
 local function hunted(id)
@@ -688,7 +689,7 @@ end
 local function judge(id, levels)
     local gold, least = purse()
     local i = L.Copy(quote(id))
-    if levels[1] then live[id] = {p=levels[1][1], t=now()} i.p = levels[1][1] end
+    if levels[1] then i.p = levels[1][1] end
     local old, deal = deals[id], L.Deal(i, levels, gold, db.share, least)
     if deal then
         deal.id, deal.i, deal.t = id, i, now()
@@ -845,7 +846,7 @@ local function results(list)
         if mine and not mine[id] then mine = nil break end
     end
     if not (scan.ask and scan.ask.list) and scan.echo and type(list) == "table" and #list == scan.echo.n
-        and (#list == 0 or (list[1].itemKey and list[1].itemKey.itemID) == scan.echo.id) then return true end      -- the game reports the list on screen again with every item we look at
+        and (#list == 0 or (list[1].itemKey and list[1].itemKey.itemID) == scan.echo.id) then return true, true end      -- the game reports the list on screen again with every item we look at
     if not mine then
         if GetTime() - scan.opened > 1.5 then               -- the window loads your favorites by itself when it opens
             scan.theirs, scan.quiet, scan.queue = true, GetTime() + REST, {}
@@ -901,11 +902,18 @@ local function listed(item)
     end
     if #levels == 0 and not full then return end            -- still on its way
     levels.more = not full
+    local first = levels[1] and levels[1][1]
     table.sort(levels, function(a, b) return a[1] < b[1] end)
     if ours then scan.ask = nil end
     local plain = commodity or (item.itemSuffix or 0) == 0 and (item.battlePetSpeciesID or 0) == 0
     if data.items[id] and plain and inCity() and (deals[id] or hunted(id)) and not Season.decks[id]
         and not (Season.cards[id] and now() >= Season.lastBuy and now() < Season.buyAgain) then judge(id, levels) end
+    -- The cheapest one on screen is the price, whatever the item and whoever asked. Only a cut off list that starts with a dearer one may miss it.
+    if data.items[id] and plain and levels[1] and (full or first == levels[1][1]) and inCity() then
+        local p, old = levels[1][1], quote(id).p
+        live[id] = {p=p, t=now(), x=true}
+        if p ~= old and not ours then debounce("auction", 0.5) end
+    end
 end
 -- Shows an item in the auction house, as if its name was typed there. Only from the player's own click.
 function ns.ShowListings(id)
@@ -923,7 +931,7 @@ function Stonks_Toggle()
 end
 
 -- Each auction house has its own characters, listings, alerts and highs. The others wait in db.shelves, so nothing ever mixes.
-local perHouse = {"chars","listed","bankbound","own","mail","recipes","high","last"}
+local perHouse = {"chars","listed","bankbound","own","mail","recipes","high","last","live"}
 local function shelve(house)
     if db.shelf and db.shelf ~= house then
         local old, new = {}, type(db.shelves[house]) == "table" and db.shelves[house] or {}
@@ -939,6 +947,7 @@ end
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 -- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
 ns.Changes = {
+    {"0.8.14", "Prices update as you look at the auction house."},
     {"0.8.13", "The auction scan skips deals that make under 1g."},
     {"0.8.12", "Sold while you were away? You hear it at login."},
     {"0.8.11", "Bags your other characters use stay quiet too."},
@@ -1024,6 +1033,10 @@ local function begin(login)
     Season.guide = (house == "A-horde" or house == "A-alliance") and db.region == "us" and now() < Season.prices.till and Season.prices or nil
     data = load(Stonks_Prices, house)
     L.Score(data and data.R)
+    live = db.live                                          -- what was seen at the auction house outlives a /reload, until the price file is newer
+    for id, x in pairs(live) do
+        if type(x) ~= "table" or not x.p or not x.t or data and x.t <= data.ts or now() - x.t > 43200 then live[id] = nil end
+    end
     Season.trend = data and L.Suits(data.items, Season) or {}
     if not house then missing = side and P.Realm() == "Hardcore" and "There are no prices for Hardcore realms yet" or side and "Which realm type do you play on?" or "Pick a faction first, then /reload"
     elseif not data then
@@ -1083,7 +1096,7 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
         self:UnregisterEvent(event)
         db = type(StonksDB) == "table" and StonksDB or {}
         StonksDB = db
-        for k,v in pairs({watch={},mine={},last={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={},opened={},news={},sold={},told={},post={},senders={}}) do
+        for k,v in pairs({watch={},mine={},last={},live={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={},opened={},news={},sold={},told={},post={},senders={}}) do
             if type(db[k]) ~= type(v) then db[k] = v end
         end
         for k,v in pairs(ns.Defaults) do

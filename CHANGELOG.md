@@ -1,5 +1,10 @@
 # Changes
 
+## 0.8.14, January 1, 2027
+- Every item you open in the auction house, to buy or to sell, now gets the price on screen at once: cheapest, profit, signal and how far over its usual price. Before, Stonks kept showing the price of the last hourly update. It says when it saw the price, and remembers it after a /reload until newer prices come in.
+- "In 3 days" on cards now compares the price right now with three days ago. Before, it used the average of the whole day, which could say "up 50%" when the price had already dropped back.
+- Fewer pointless buy tips for a character with little gold, in every tab, the ticker and the auction scan. They have to make at least 1g, or 4% of your gold if you have less than 25g. Before, that could be a few silver. Set the smallest profit to Any to see them all.
+
 ## 0.8.13, January 1, 2027
 - The auction scan no longer lists deals that would make less than 1g, also for a character with little gold. Set the smallest profit to Any to see them all.
 - The "scan done" alert only counts deals that reach your smallest profit (5g unless you changed it).

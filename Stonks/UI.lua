@@ -72,10 +72,10 @@ local function change(i)
 end
 -- For a card the last three days say more than what was usual, as they climb and crash with the Faire.
 local function lately(i)
-    if i.k ~= "card" or not i.mv then return change(i) end
-    local n = math.floor(math.abs(i.mv)*100+0.5)
+    if i.k ~= "card" or not i.up then return change(i) end
+    local n = math.floor(math.abs(i.up)*100+0.5)
     if n < 8 then return tint(C.dim,"steady") end
-    return tint(i.mv > 0 and C.green or C.red,(i.mv > 0 and "up " or "down ") .. n .. "%")
+    return tint(i.up > 0 and C.green or C.red,(i.up > 0 and "up " or "down ") .. n .. "%")
 end
 local function gain(n)
     if not n then return tint(C.dim,"-") end
@@ -305,8 +305,9 @@ local function showQuote(r)
     quote.change:ClearAllPoints()
     quote.change:SetPoint("TOPLEFT",quote.body,"TOPLEFT",24+math.ceil(quote.price:GetStringWidth()),-59)
     local x = L.Versus(i)
-    if i.k == "card" and i.mv then quote.change:SetText(lately(i) .. tint(C.dim," in 3 days"))
-    else quote.change:SetText(x and (math.abs(x) < 0.095 and tint(C.dim,"about its usual price") or change(i) .. tint(C.dim," its usual price")) or "") end
+    local live = i.at and tint(C.dim,"   seen at " .. date("%H:%M",i.at)) or ""
+    if i.k == "card" and i.up then quote.change:SetText(lately(i) .. tint(C.dim," in 3 days") .. live)
+    else quote.change:SetText((x and (math.abs(x) < 0.095 and tint(C.dim,"about its usual price") or change(i) .. tint(C.dim," its usual price")) or "") .. live) end
     local own = r.owned .. (r.up > 0 and r.up < r.owned and " (" .. r.up .. " listed)" or "")
     local function pair(k,v) return tint(C.dim,k .. " ") .. v .. "   " end
     if r.stats then
@@ -390,7 +391,7 @@ local sorts = {
     ["Could make"]=function(r) return r.could end,
     ["Sells a day"]=function(r) return r.i.f end,
     Usual=function(r) return r.i.t end,
-    ["3 days"]=function(r) return r.i.mv end,
+    ["3 days"]=function(r) return r.i.up end,
     Listed=function(r) return r.i.q end,
     Doing=function(r) return r.i.doing end,
     ["Strong buy"]=function(r) return r.i.strong end,
@@ -421,7 +422,7 @@ end
 local function fitted()
     local p = profiles[buyer]
     local gold = db.fit and p and p.g or nil
-    local least = L.Floor(gold,db.least)
+    local least = L.Bar(gold,db.least)
     local buys, rest = {}, {}
     local deals, who = ns.Deals()
     if buyer ~= who then deals = {} end
@@ -551,8 +552,8 @@ local function paint(f,r)
             values[6] = i.trust and tint(i.sure == 3 and C.green or i.sure == 2 and C.amber or C.dim,i.trust) or tint(C.dim,"-")
             values[7] = tint(r.sig == "BUY" and C.green or i.doing == "Just jumped" and C.red or (i.doing == "More listed" or i.doing == "Close" or i.doing == "Slow to sell") and C.amber or C.dim,i.doing or "-")
         elseif selected == 5 then
-            local n = i.mv and math.floor(math.abs(i.mv)*100+0.5)
-            values[4] = not n and tint(C.dim,"-") or n < 8 and tint(C.dim,"steady") or tint(i.mv > 0 and C.green or C.red,(i.mv > 0 and "+" or "-") .. n .. "%")
+            local n = i.up and math.floor(math.abs(i.up)*100+0.5)
+            values[4] = not n and tint(C.dim,"-") or n < 8 and tint(C.dim,"steady") or tint(i.up > 0 and C.green or C.red,(i.up > 0 and "+" or "-") .. n .. "%")
             values[5] = (i.q or 0) .. (i.qn and tint(C.dim," (usual " .. math.floor(i.qn+0.5) .. ")") or "")
             values[6] = tint(r.sig == "BUY" and C.green or i.doing == "Just jumped" and C.red or (i.doing == "More listed" or i.doing == "Slow to sell") and C.amber or C.dim,i.doing or "-")
         else
@@ -1172,7 +1173,7 @@ local function populate(all)
             drag(f,bar,"ticker")
         end
         bind(f,r)
-        f.text:SetText(tint(C.white,r.i.n) .. "  " .. money(r.i.p) .. "  " .. lately(r.i) .. (r.i.k == "card" and r.i.mv and tint(C.dim," in 3 days") or math.abs(L.Versus(r.i) or 0) >= 0.095 and tint(C.dim," usual") or ""))
+        f.text:SetText(tint(C.white,r.i.n) .. "  " .. money(r.i.p) .. "  " .. lately(r.i) .. (r.i.k == "card" and r.i.up and tint(C.dim," in 3 days") or math.abs(L.Versus(r.i) or 0) >= 0.095 and tint(C.dim," usual") or ""))
         local width = 34 + math.ceil(f.text:GetStringWidth())
         local act = r.sig == "BUY" or r.sig == "SELL"
         f.sig:SetShown(act)
