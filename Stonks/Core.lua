@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.10"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.11"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -307,8 +307,8 @@ local function recompute()
     end
     local banked = player and db.bankbound[player] or nobody
     local gold = player and db.chars[player].g
-    others = others or P.Others(player)
-    local own = {h=db.house, t=t, {}, {}, {}}
+    others = others or P.Others(player, data.items)
+    local own = {h=db.house, t=t, v=1, {}, {}, {}}      -- v: the reagent bag in use is left out
     local totals = {[""]={value=0}}
     local function tally(who, i, n)
         local sum = totals[who]
@@ -917,6 +917,7 @@ end
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 -- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
 ns.Changes = {
+    {"0.8.11", "Bags your other characters use stay quiet too."},
     {"0.8.10", "No sell alerts for listed items or bags in use."},
     {"0.8.9", "Buy pop-ups only for real profit, 5g or more."},
     {"0.8.8", "No more buy tips for Writs: they made no gold."},

@@ -1,5 +1,8 @@
 # Changes
 
+## 0.8.11, January 1, 2027
+- A reagent bag that one of your other characters is using no longer gives a sell or hold alert either.
+
 ## 0.8.10, January 1, 2027
 - Alerts that waited in line are checked again before they show. List an item, and its sell alert is gone, also when it is on screen already.
 - A sell alert is told once in six hours instead of again and again when the price hops around. It comes back sooner when the price is 20% higher.

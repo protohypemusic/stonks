@@ -126,7 +126,7 @@ function P.Since(id)
 end
 
 -- What the other characters have of everything: {item: {name: {bag, bank, mail, listed}}}. Built once per login.
-function P.Others(player)
+function P.Others(player, items)
     local all = {}
     local function put(id, name, slot, n)
         if name == player or n <= 0 then return end
@@ -140,7 +140,14 @@ function P.Others(player)
     for name, own in pairs(db.own) do
         if type(own) == "table" and own.h == db.house then
             seen[name] = true
-            for slot = 1, 3 do for id, n in pairs(own[slot] or {}) do put(id, name, slot, n) end end
+            for slot = 1, 3 do
+                for id, n in pairs(own[slot] or {}) do
+                    local i = slot == 1 and not own.v and items and items[id]
+                    -- before 0.8.10 a reagent bag in use was written down as one to sell; that lasts until the character logs in again
+                    if i and i.z == 1 and (i.n or ""):find("Reagent Bag") then n = n - 1 end
+                    put(id, name, slot, n)
+                end
+            end
             for id in pairs(db.listed[name] and db.listed[name].n or {}) do put(id, name, 4, P.Listed(name, id)) end
         end
     end
