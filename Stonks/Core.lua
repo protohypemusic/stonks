@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=false, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.17"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.18"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -947,6 +947,7 @@ end
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 -- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
 ns.Changes = {
+    {"0.8.18", "Dragging the ticker is smoother."},
     {"0.8.17", "Just click and drag to move the ticker."},
     {"0.8.16", "The ticker finds a free spot by itself."},
     {"0.8.15", "The ticker no longer covers your other addons."},

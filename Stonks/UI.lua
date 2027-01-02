@@ -190,6 +190,7 @@ local function drag(handle, f, key)
         f.moving = false
         save(f,key)
         if key ~= "toast" then UI.Anchor() end
+        if f.stale then UI.Tape() end
     end)
 end
 local function panel(f,key)
@@ -1118,7 +1119,7 @@ local function clickEntry(f,button)
     end
 end
 local function move(_,elapsed)
-    if span == 0 or db.speed == 0 or bar:IsMouseOver() then return end
+    if span == 0 or db.speed == 0 or bar.moving or bar:IsMouseOver() then return end      -- a quick drag leaves the mouse behind
     distance = (distance + elapsed*db.speed) % span
     belt:SetPoint("LEFT",clip,"LEFT",-distance,0)
 end
@@ -1154,6 +1155,8 @@ local function buildBar()
 end
 local function populate(all)
     tape = all or tape
+    if bar.moving then bar.stale = true return end          -- new items wait until it is dropped, so the drag never stutters
+    bar.stale = nil
     if not db.ticker then return end
     local x, used, view, list = 0, 0, math.max(db.tickw,live.tickw or 0)-LOGO, tape
     if db.show ~= "All" then
@@ -1203,6 +1206,7 @@ local function populate(all)
     clip.status:SetText(UI.status or #tape > 0 and "Nothing to show right now. Right-click for settings." or "No watched items. Use /stonks add <item ID>.")
 end
 
+UI.Tape = function() populate() end
 -- What lifts a pop-up off everything behind it: a soft shadow, a bright hairline around it and a dark face.
 local function lift(f,name)
     f.lift = {}

@@ -1,5 +1,8 @@
 # Changes
 
+## 0.8.18, January 2, 2027
+- Dragging the ticker is smoother: its items stand still and new ones wait until you drop it.
+
 ## 0.8.17, January 2, 2027
 - Move the ticker with a plain click and drag, no Shift needed. It stays where you drop it. To lock it, turn on "Lock it in place" in the settings.
 
