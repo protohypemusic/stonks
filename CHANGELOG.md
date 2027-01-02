@@ -1,5 +1,8 @@
 # Changes
 
+## 0.8.19, January 2, 2027
+- Stonks never tells you to sell food or drinks: no SELL, no alert, not in the ticker as something to sell. They still count in what your stuff is worth. Potions and cooking materials you cannot eat as they are work as before.
+
 ## 0.8.18, January 2, 2027
 - Dragging the ticker is smoother: its items stand still and new ones wait until you drop it.
 

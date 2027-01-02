@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=false, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.18"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.19"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -130,6 +130,18 @@ local function profile(player)
     db.chars[player] = p
 end
 
+-- Food and drinks are for eating, so nothing ever says to sell those. The game knows which they are: consumables of the kind "Food & Drink".
+local meals = {}
+local function food(id)
+    if meals[id] == nil then
+        local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+        if not instant then return false end
+        local class, kind = select(6, instant(id))
+        if class == nil then return false end
+        meals[id] = class == 0 and kind == 5
+    end
+    return meals[id]
+end
 -- One item with everything worked out. The result is shared: copy it before changing anything.
 local function quote(id)
     local base = data.items[id]
@@ -373,6 +385,8 @@ local function recompute()
             if sig == "HOLD" and old and old.sig == "SELL" and i.s and i.p >= i.s * 0.95 then
                 sig, reason = "SELL", "Just under your sell price"          -- so a price hovering there does not flip back and forth
             end
+            local meal = owned > 0 and food(id)
+            if meal then sig, reason = "HOLD", "Food or drink, yours to use" end
             if owned == 0 and up > 0 then sig, reason = "LISTED", "Up on the auction house"
             elseif owned == 0 and on > 0 then
                 sig, reason = "EQUIPPED", "Wearing it. Would sell for about " .. L.Money(L.Fair(i) * 0.98 * 0.95)
@@ -388,11 +402,12 @@ local function recompute()
                 local extra = db.mine[id]
                 local cost, gain = L.Fair(i) * all, L.Profit(i, all)
                 local hush, broke = quiet(i, sig, cost, seen and seen.t > data.ts or extra, gold)
+                hush = hush or meal
                 current[id] = {sig=sig, p=i.p, quiet=hush, t=sig == "BUY" and t or nil}
                 small[id] = sig == "BUY" and hush or nil
                 if sig == "BUY" and old and old.sig == "BUY" and not old.quiet then current[id].quiet = false end   -- told once: gold going up and down is no reason to tell it again
                 if broke and old and old.sig == "BUY" then current[id] = old end      -- told already, on a richer character
-                local row = {id=id, i=i, owned=all, holders=holders, listed=listed, up=up, places=places, held=L.HeldBy(holders), value=cost,
+                local row = {id=id, i=i, food=meal or nil, owned=all, holders=holders, listed=listed, up=up, places=places, held=L.HeldBy(holders), value=cost,
                     profit=gain, sig=sig, reason=reason, deal=deal, watched=watched[id] ~= nil, mine=db.mine[id] or nil, ts=seen and math.max(seen.t, data.ts) or data.ts}
                 if sig == "BUY" then                        -- how many, for how much, and what that could make: for the pop-up
                     local n = math.max(1, L.Fit(i, db.fit and gold or nil, db.share))
@@ -947,6 +962,7 @@ end
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 -- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
 ns.Changes = {
+    {"0.8.19", "Never says to sell your food and drinks."},
     {"0.8.18", "Dragging the ticker is smoother."},
     {"0.8.17", "Just click and drag to move the ticker."},
     {"0.8.16", "The ticker finds a free spot by itself."},

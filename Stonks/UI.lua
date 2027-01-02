@@ -696,7 +696,7 @@ end
 local function past(n)
     if n.sig ~= "SELL" and n.sig ~= "HOLD" or not n.id then return false end
     local r = ns.Now(n.id)
-    return r ~= false and (not r or r.owned == 0 or r.worn == true)
+    return r ~= false and (not r or r.owned == 0 or r.worn == true or r.food == true)
 end
 function ns.News()
     local list = {}
