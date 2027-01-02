@@ -87,8 +87,10 @@ local function danger(i)
     return tag and tint(tag == "Safe" and C.green or tag == "Riskier" and C.amber or C.red,tag) or ""
 end
 
+local ours = {}                                             -- our own windows
 local function box(parent, x, y, w, h, kind, name)
     local f = CreateFrame(kind or "Frame", name, parent)
+    if parent == UIParent then ours[f] = true end
     f:SetSize(w,h)
     f:SetPoint("TOPLEFT", parent, "TOPLEFT", x,-y)
     return f
@@ -159,11 +161,12 @@ local function setBadge(f,sig)
     f.text:SetText(sig)
 end
 
+local lower = 0                                             -- how far the ticker hangs down to clear other addons, see aside
 local function place(f,key)
     f:ClearAllPoints()
     local p = db.pos[key]
     if p then f:SetPoint(p[1],UIParent,p[2],p[3],p[4])
-    elseif key == "ticker" then f:SetPoint("TOP",UIParent,"TOP",0,-12)
+    elseif key == "ticker" then f:SetPoint("TOP",UIParent,"TOP",0,-12-lower)
     elseif key == "options" then f:SetPoint("TOPLEFT",window,"TOPRIGHT",8,0)      -- beside the window; the screen edge pushes it back in
     else f:SetPoint("CENTER") end
 end
@@ -1122,7 +1125,7 @@ local function buildBar()
     local BW = db.tickw
     bar = box(UIParent,0,0,BW,BH,"Button")
     panel(bar,"ticker")
-    bar:SetFrameStrata("HIGH")
+    bar:SetFrameStrata("LOW")                               -- always on screen, so never on top of another addon
     bar:RegisterForClicks("LeftButtonUp","RightButtonUp")
     bar:SetScript("OnClick",clickEntry)
     bar:EnableMouseWheel(true)
@@ -1277,6 +1280,38 @@ local function dodge(f)
         f:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",x/k,y/k)
     end
 end
+-- The ticker starts at the top of the screen, where other addons like to put a small bar too. Until the player drags it somewhere, it hangs
+-- just below whatever is there already. Only looks at the others, never changes them. No free spot close by: it stays, behind them.
+local function aside()
+    if not bar or bar.moving or not db.ticker or db.pos.ticker or InCombatLockdown() then return end
+    local was = lower
+    lower = 0
+    place(bar,"ticker")
+    local function edges(f)
+        local k = f:GetEffectiveScale()
+        local l, r, t, b = f:GetLeft()*k, f:GetRight()*k, f:GetTop()*k, f:GetBottom()*k
+        return l, r, t, b, k
+    end
+    local fine, left, right, top, bottom, k = pcall(edges,bar)
+    if not fine then lower = was return place(bar,"ticker") end
+    local taken = {}
+    for _,f in ipairs({UIParent:GetChildren()}) do
+        if not ours[f] then
+            pcall(function()                                -- the game hides the place of some frames from addons
+                if f:IsForbidden() or not f:IsVisible() or not f:IsMouseEnabled() or f:GetEffectiveAlpha() < 0.05 then return end
+                local l, r, t, b = edges(f)
+                if r-l >= 8 and t-b >= 8 and r-l <= 600*k and t-b <= 90*k and l < right and r > left and b < top then taken[#taken+1] = {t,b} end
+            end)
+        end
+    end
+    table.sort(taken,function(a,b) return a[1] > b[1] end)
+    local down = 0
+    for _,x in ipairs(taken) do
+        if x[1] > bottom-down and x[2] < top-down then down = top-x[2]+4*k end
+    end
+    lower = down > 0 and down <= 130*k and down/k or 0
+    place(bar,"ticker")
+end
 -- Alerts hang under the ticker, and while the auction house is open the scan bar stands between them. They never cover the Stonks window.
 local function anchorToast()
     if not toast or not beacon then return end
@@ -1298,6 +1333,7 @@ local function anchorToast()
     end
 end
 UI.Anchor = anchorToast
+function UI.Aside() aside() anchorToast() end
 local CARD = 308
 local advance
 local function stopToast()
@@ -1698,6 +1734,7 @@ function UI.Settings()
     bar:SetShown(db.ticker)
     populate()
     anchorToast()
+    C_Timer.After(0.5,UI.Aside)                             -- when it is done growing or shrinking
     if not db.alerts then
         for j = #queue, 1, -1 do queue[j] = nil end
         stopToast()
@@ -1708,6 +1745,7 @@ function UI.Reset()
     db.pos = {}
     place(window,"window")
     place(bar,"ticker")
+    aside()
     if options then place(options,"options") end
     anchorToast()
 end

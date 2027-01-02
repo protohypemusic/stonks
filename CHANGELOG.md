@@ -1,5 +1,8 @@
 # Changes
 
+## 0.8.15, January 2, 2027
+- The ticker no longer covers other addons. It now sits behind them, and as long as you have not dragged it somewhere yourself, it hangs just below anything that is already at the top of the screen.
+
 ## 0.8.14, January 1, 2027
 - Every item you open in the auction house, to buy or to sell, now gets the price on screen at once: cheapest, profit, signal and how far over its usual price. Before, Stonks kept showing the price of the last hourly update. It says when it saw the price, and remembers it after a /reload until newer prices come in.
 - "In 3 days" on cards now compares the price right now with three days ago. Before, it used the average of the whole day, which could say "up 50%" when the price had already dropped back.
