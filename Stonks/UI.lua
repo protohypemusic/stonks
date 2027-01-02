@@ -161,12 +161,13 @@ local function setBadge(f,sig)
     f.text:SetText(sig)
 end
 
-local lower = 0                                             -- how far the ticker hangs down to clear other addons, see aside
 local function place(f,key)
     f:ClearAllPoints()
     local p = db.pos[key]
     if p then f:SetPoint(p[1],UIParent,p[2],p[3],p[4])
-    elseif key == "ticker" then f:SetPoint("TOP",UIParent,"TOP",0,-12-lower)
+    elseif key == "ticker" then
+        local s = type(db.spot) == "table" and db.spot or nil      -- the free spot it found itself, see aside
+        f:SetPoint("TOP",UIParent,"TOP",s and s[1] or 0,s and -s[2] or -12)
     elseif key == "options" then f:SetPoint("TOPLEFT",window,"TOPRIGHT",8,0)      -- beside the window; the screen edge pushes it back in
     else f:SetPoint("CENTER") end
 end
@@ -1280,37 +1281,56 @@ local function dodge(f)
         f:SetPoint("TOPLEFT",UIParent,"BOTTOMLEFT",x/k,y/k)
     end
 end
--- The ticker starts at the top of the screen, where other addons like to put a small bar too. Until the player drags it somewhere, it hangs
--- just below whatever is there already. Only looks at the others, never changes them. No free spot close by: it stays, behind them.
-local function aside()
+-- The ticker starts at the top of the screen, where other addons like to put small things too. Until the player drags it somewhere, it takes
+-- the nearest free spot up there: beside, above or below what is in the way. It remembers the spot, and only moves again when something else
+-- gets in the way. It only looks at the others and never changes them. No free spot: it stays where it is, behind them.
+local GAP = 4
+local function edges(f)
+    local k = f:GetEffectiveScale()
+    return f:GetLeft()*k, f:GetRight()*k, f:GetTop()*k, f:GetBottom()*k
+end
+local function obstacle(f,taken,k,floor)                    -- something small that is there to be seen and clicked, no window or screen effect
+    if f:IsForbidden() or not f:IsVisible() or not f:IsMouseEnabled() or f:GetEffectiveAlpha() < 0.05 then return end
+    local l, r, t, b = edges(f)
+    if r-l >= 8 and t-b >= 8 and r-l <= 600*k and t-b <= 250*k and t > floor then taken[#taken+1] = {l,r,t,b} end
+end
+local blocked = false
+local function aside(sure)
     if not bar or bar.moving or not db.ticker or db.pos.ticker or InCombatLockdown() then return end
-    local was = lower
-    lower = 0
-    place(bar,"ticker")
-    local function edges(f)
-        local k = f:GetEffectiveScale()
-        local l, r, t, b = f:GetLeft()*k, f:GetRight()*k, f:GetTop()*k, f:GetBottom()*k
-        return l, r, t, b, k
-    end
-    local fine, left, right, top, bottom, k = pcall(edges,bar)
-    if not fine then lower = was return place(bar,"ticker") end
-    local taken = {}
+    local k, screen = bar:GetEffectiveScale(), UIParent:GetEffectiveScale()
+    local wide, high = UIParent:GetWidth()*screen, UIParent:GetHeight()*screen
+    local w, h, gap, taken = bar:GetWidth()*k, bar:GetHeight()*k, GAP*k, {}
     for _,f in ipairs({UIParent:GetChildren()}) do
-        if not ours[f] then
-            pcall(function()                                -- the game hides the place of some frames from addons
-                if f:IsForbidden() or not f:IsVisible() or not f:IsMouseEnabled() or f:GetEffectiveAlpha() < 0.05 then return end
-                local l, r, t, b = edges(f)
-                if r-l >= 8 and t-b >= 8 and r-l <= 600*k and t-b <= 90*k and l < right and r > left and b < top then taken[#taken+1] = {t,b} end
-            end)
+        if not ours[f] then pcall(obstacle,f,taken,k,high-300*k) end      -- the game hides the place of some frames from addons
+    end
+    local function free(x,y)                                -- x from the middle, y down from the top
+        local l, t = wide/2+x-w/2, high-y
+        for _,o in ipairs(taken) do
+            if o[1] < l+w and o[2] > l and o[4] < t and o[3] > t-h then return false end
+        end
+        return true
+    end
+    local at = type(db.spot) == "table" and db.spot or {0,12}
+    if free(at[1]*k,at[2]*k) then blocked = false return end
+    if not sure and not blocked then blocked = true return end            -- a passing pop-up is no reason to move: look twice
+    blocked = false
+    local xs, ys = {0}, {12*k,0}
+    for _,o in ipairs(taken) do
+        xs[#xs+1], xs[#xs+2] = o[1]-gap-w/2-wide/2, o[2]+gap+w/2-wide/2
+        ys[#ys+1], ys[#ys+2] = high-o[4]+gap, high-o[3]-gap-h
+    end
+    local best, spot
+    for _,x in ipairs(xs) do
+        for _,y in ipairs(ys) do
+            local cost = math.abs(x)+2*math.abs(y-12*k)
+            if y >= 0 and y <= 250*k and (x == 0 or math.abs(x)+w/2 <= wide/2) and (not best or cost < best) and free(x,y) then best, spot = cost, {x/k,y/k} end
         end
     end
-    table.sort(taken,function(a,b) return a[1] > b[1] end)
-    local down = 0
-    for _,x in ipairs(taken) do
-        if x[1] > bottom-down and x[2] < top-down then down = top-x[2]+4*k end
+    if spot then
+        db.spot = spot
+        place(bar,"ticker")
+        return true
     end
-    lower = down > 0 and down <= 130*k and down/k or 0
-    place(bar,"ticker")
 end
 -- Alerts hang under the ticker, and while the auction house is open the scan bar stands between them. They never cover the Stonks window.
 local function anchorToast()
@@ -1333,7 +1353,7 @@ local function anchorToast()
     end
 end
 UI.Anchor = anchorToast
-function UI.Aside() aside() anchorToast() end
+function UI.Aside(sure) if aside(sure) then anchorToast() end end
 local CARD = 308
 local advance
 local function stopToast()
@@ -1734,7 +1754,7 @@ function UI.Settings()
     bar:SetShown(db.ticker)
     populate()
     anchorToast()
-    C_Timer.After(0.5,UI.Aside)                             -- when it is done growing or shrinking
+    C_Timer.After(0.5,function() UI.Aside(true) end)      -- when it is done growing or shrinking
     if not db.alerts then
         for j = #queue, 1, -1 do queue[j] = nil end
         stopToast()
@@ -1742,10 +1762,10 @@ function UI.Settings()
     if options then options.refresh() end
 end
 function UI.Reset()
-    db.pos = {}
+    db.pos, db.spot = {}, nil
     place(window,"window")
     place(bar,"ticker")
-    aside()
+    aside(true)
     if options then place(options,"options") end
     anchorToast()
 end

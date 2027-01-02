@@ -1,5 +1,8 @@
 # Changes
 
+## 0.8.16, January 2, 2027
+- The ticker finds the nearest free spot at the top of the screen: beside, above or below what other addons show there. It also makes room for things that only appear later, like a quest arrow, and remembers its spot. Drag it yourself and it stays where you put it.
+
 ## 0.8.15, January 2, 2027
 - The ticker no longer covers other addons. It now sits behind them, and as long as you have not dragged it somewhere yourself, it hangs just below anything that is already at the top of the screen.
 

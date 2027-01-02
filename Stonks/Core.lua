@@ -4,7 +4,7 @@ local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
     ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.15"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.16"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -947,6 +947,7 @@ end
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 -- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
 ns.Changes = {
+    {"0.8.16", "The ticker finds a free spot by itself."},
     {"0.8.15", "The ticker no longer covers your other addons."},
     {"0.8.14", "Prices update as you look at the auction house."},
     {"0.8.13", "The auction scan skips deals that make under 1g."},
@@ -1046,7 +1047,8 @@ local function begin(login)
     end
     P.Init(db, side)
     UI.Resume(whoami(), login)
-    C_Timer.After(4, UI.Aside)                              -- by now the other addons are on screen
+    C_Timer.After(4, function() UI.Aside(true) end)         -- by now the other addons are on screen
+    C_Timer.NewTicker(4, function() UI.Aside() end)         -- and some things only show up later, like an arrow for a quest
     UI.House(data and P.Labels[set] .. " " .. side or nil, missing, side and not house and P.Realm() ~= "Hardcore")
     if type(Stonks_Prices) == "table" and (Stonks_Prices.tool or 0) < ns.Tool then
         say("There is a newer Stonks updater. Get it at github.com/protohypemusic/stonks")
