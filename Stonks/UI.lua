@@ -1908,7 +1908,7 @@ local function buildOptions()
 
     start(2)
     toggle("ticker","Show the ticker")
-    toggle("lock","Lock it in place","Shift-drag still moves it. Turn off to drag freely.")
+    toggle("lock","Lock it in place","So you can't drag it by accident. Shift-drag still moves it.")
     local top = row("Move it to")
     button(OW-168,top+6,74,"Top",function() db.pos.ticker = nil place(bar,"ticker") anchorToast() end)
     button(OW-90,top+6,74,"Bottom",function()

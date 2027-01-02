@@ -2,9 +2,9 @@ local addon, ns = ...
 local L, P, UI, Season = ns.Logic, ns.Player, ns.UI, ns.Season
 -- Every setting and its starting value. The Settings window and /stonks change them; "Reset" brings these back.
 ns.Defaults = {skin="Wall Street", scale=100, alpha=97, w=700, n=10, worn=true,
-    ticker=true, lock=true, tickw=760, tickscale=100, speed=45, show="All",
+    ticker=true, lock=false, tickw=760, tickscale=100, speed=45, show="All",
     alerts=true, sound=true, onSELL=true, onBUY=true, onHOLD=true, onSOLD=true, stay=12, least=50000, scan=true, fit=true, share=30, risk="All"}
-ns.Version = "0.8.16"                                        -- the same as in Stonks.toc, which the game may only read when it starts
+ns.Version = "0.8.17"                                        -- the same as in Stonks.toc, which the game may only read when it starts
 ns.Tool = 1                                                 -- the oldest updater this version works with
 local events = CreateFrame("Frame")
 local db, data, started, ready, warned, neutral
@@ -947,6 +947,7 @@ end
 local function quick() return type(Stonks_Prices) == "table" and (tonumber(Stonks_Prices.tool) or 0) >= 3 end
 -- What changed, newest first, one short line for each version. Players see the last three they did not have yet after an update.
 ns.Changes = {
+    {"0.8.17", "Just click and drag to move the ticker."},
     {"0.8.16", "The ticker finds a free spot by itself."},
     {"0.8.15", "The ticker no longer covers your other addons."},
     {"0.8.14", "Prices update as you look at the auction house."},
@@ -1100,6 +1101,7 @@ events:SetScript("OnEvent", function(self, event, arg, msg, channel)
         self:UnregisterEvent(event)
         db = type(StonksDB) == "table" and StonksDB or {}
         StonksDB = db
+        if not db.freed then db.freed, db.lock = true, false end      -- once: the ticker used to come locked, from now on only if the player wants it
         for k,v in pairs({watch={},mine={},last={},live={},pos={},sort={},who="",listed={},chars={},bankbound={},queue={},own={},mail={},buys={},recipes={},high={},want={},shelves={},opened={},news={},sold={},told={},post={},senders={}}) do
             if type(db[k]) ~= type(v) then db[k] = v end
         end
